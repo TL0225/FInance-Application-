@@ -1,0 +1,2459 @@
+# COMPREHENSIVE APPLICATION SPECIFICATION: ZERO-BUDGET FINANCE MANAGEMENT SYSTEM
+
+================================================================================
+EXECUTIVE SUMMARY
+================================================================================
+
+Create a comprehensive, offline-first personal finance management application 
+that operates entirely without external APIs or financial institution 
+connections. Users manually input all financial data with complete privacy and 
+security. The application features multi-user profile isolation, advanced 
+authentication with security lockouts, complete dark/light mode support, and 
+extensive data management capabilities across nine major functional areas.
+
+================================================================================
+1. CORE APPLICATION ARCHITECTURE
+================================================================================
+
+1.1 TECHNOLOGY STACK REQUIREMENTS
+----------------------------------
+- Frontend Framework: React 18+ with TypeScript
+- State Management: Custom Zustand-based store with localStorage persistence
+- Styling: Tailwind CSS v4 with custom design tokens
+- UI Components: Shadcn/ui component library (40+ components)
+- Routing: Client-side navigation without external routing library
+- Data Persistence: Browser localStorage with profile isolation
+- Build System: Vite 6+ with hot module replacement
+- Icons: Lucide React
+- Charts: Recharts library for data visualization
+- Date Handling: date-fns library
+- Form Validation: React Hook Form + Zod
+- Notifications: Sonner toast library
+
+1.2 APPLICATION LAYOUT STRUCTURE
+---------------------------------
+┌─────────────────────────────────────────────────┐
+│  [Resizable Sidebar] │ [Main Content Area]      │
+│  180px - 400px       │ (Flexible width)         │
+│                      │                           │
+│  • Dashboard         │  Current Page Content    │
+│  • Personal Banking  │  with gradient           │
+│  • Calendar          │  background overlay      │
+│  • Assets Overview   │                           │
+│  • Liabilities       │  [Toast Notifications]   │
+│  • Goals             │                           │
+│  • Inventory         │                           │
+│  • Receipts          │                           │
+│  • Settings          │                           │
+│                      │                           │
+│  [Theme Toggle]      │                           │
+│  [User Profile]      │                           │
+└─────────────────────────────────────────────────┘
+
+1.3 DESIGN SYSTEM SPECIFICATIONS
+---------------------------------
+
+COLOR PALETTE:
+- Light Mode Background: Gradient from slate-50 via blue-50 to purple-50
+- Dark Mode Background: Gradient from slate-900 via blue-900 to purple-900
+- Sidebar Light: Gradient from white to blue-50 with 80% opacity + backdrop blur
+- Sidebar Dark: Gradient from slate-900 to blue-950 with 80% opacity + backdrop blur
+- Primary Text Light: oklch(0.145 0 0) (very dark gray)
+- Primary Text Dark: oklch(0.98 0 0) (off-white)
+- Card Background Light: #ffffff
+- Card Background Dark: oklch(0.32 0 0)
+- Accent Colors: Blue and purple gradient overlays throughout
+- Destructive/Error: #d4183d (red)
+- Chart Colors: 5 distinct oklch colors for data visualization
+
+TYPOGRAPHY SYSTEM:
+- Base font size: 16px
+- H1: 30px (1.875rem), weight 500
+- H2: 24px (1.5rem), weight 500
+- H3: 20px (1.25rem), weight 500
+- H4: 16px (1rem), weight 500
+- Body/Paragraphs: 16px (1rem), weight 400
+- Labels/Buttons: 16px (1rem), weight 500
+- Line height: 1.5 for all elements
+
+BORDER RADIUS:
+- Small: 0.375rem
+- Medium: 0.5rem
+- Large: 0.625rem
+- Extra Large: 0.75rem
+
+SPACING SYSTEM:
+- Uses Tailwind's default spacing scale
+- Consistent padding: 16px (p-4) for card content
+- Gap between elements: typically 2-4 spacing units
+
+================================================================================
+2. AUTHENTICATION & SECURITY SYSTEM
+================================================================================
+
+2.1 USER PROFILE MANAGEMENT
+----------------------------
+
+PROFILE CREATION FLOW:
+1. On first app launch, display profile creation dialog (non-dismissable)
+2. Required fields:
+   - Name (display name, 3-50 characters)
+   - Username (unique identifier, 3-30 characters, alphanumeric + underscore)
+   - Password (minimum 8 characters, no specific requirements)
+   - Confirm Password (must match)
+3. Profile created with:
+   - Unique ID (timestamp-based)
+   - Created date (ISO string)
+   - Last login timestamp
+   - Empty data structures for all financial data
+4. Automatically authenticate user after creation
+5. Store profile in authState.profiles array
+
+PROFILE DATA STRUCTURE:
+UserProfile {
+  id: string
+  name: string
+  username: string
+  password: string  // Stored as plain text (local app)
+  createdDate: string (ISO)
+  lastLogin: string (ISO)
+}
+
+2.2 AUTHENTICATION FLOW
+------------------------
+
+LOGIN PROCESS:
+1. Display auth dialog with:
+   - Username input field
+   - Password input field (masked)
+   - Login button
+   - Failed attempt counter (visible after failures)
+   - Lockout timer (if applicable)
+2. On submit:
+   - Find profile by username (case-sensitive)
+   - Compare password (exact match)
+   - If successful:
+     * Set authState.isAuthenticated = true
+     * Set authState.currentProfileId = profile.id
+     * Update profile.lastLogin timestamp
+     * Record successful login in failedAttempts
+     * Close auth dialog
+   - If failed:
+     * Increment failed attempt counter
+     * Record failed attempt with timestamp
+     * Show error message
+     * Check if lockout threshold reached
+
+FAILED LOGIN HANDLING:
+- Track last 3 failed attempts globally (not per profile)
+- If 3 consecutive failed attempts:
+  * Set authState.isLockedOut = true
+  * Set authState.lockoutUntil = current time + 24 hours
+  * Disable login form
+  * Display countdown timer showing hours:minutes:seconds remaining
+- Lockout applies to ALL profiles (security measure)
+- Successful login from ANY profile clears failed attempts
+
+SESSION MANAGEMENT:
+- sessionConfig.requireReauthOnClose: Default false (stay logged in)
+- sessionConfig.sessionDuration: Days until re-auth (0 = never)
+- sessionConfig.lastSessionTimestamp: When session was established
+- Check session expiration on app load
+- If expired, require re-authentication
+
+2.3 PASSWORD MANAGEMENT
+------------------------
+
+CHANGE PASSWORD FEATURE (in Settings):
+1. Located in Settings page → "Password" tab
+2. Required fields:
+   - Current Password (must match exactly)
+   - New Password (min 8 characters)
+   - Confirm New Password (must match new)
+3. Validation rules:
+   - Current password must be correct
+   - New password cannot be empty
+   - New and confirm must match
+4. On success:
+   - Update user.password in profile
+   - Show success toast
+   - Clear form fields
+5. On failure:
+   - Show specific error (wrong current password, mismatch, etc.)
+
+PROFILE DELETION:
+1. Located in Settings → Personal Information tab
+2. Shows "Delete Profile" button
+3. On click:
+   - Show confirmation dialog
+   - List warnings:
+     * "This action cannot be undone"
+     * "All your financial data will be permanently deleted"
+     * If multiple profiles: "You will be logged out"
+     * If single profile: "The app will reset to initial state"
+   - Require typing "DELETE" to confirm
+4. On confirm:
+   - Remove profile from authState.profiles
+   - Delete all profile data from profileData[profileId]
+   - Clear failed login attempts for this profile
+   - If current user: logout
+   - Show success message
+   - Refresh app state
+
+================================================================================
+3. DATA ARCHITECTURE & STORAGE
+================================================================================
+
+3.1 STATE MANAGEMENT STRUCTURE
+-------------------------------
+
+TOP-LEVEL APPSTATE:
+AppState {
+  authState: {
+    isAuthenticated: boolean
+    currentProfileId: string | null
+    profiles: UserProfile[]
+    failedAttempts: AuthAttempt[]
+    isLockedOut: boolean
+    lockoutUntil: string | null
+    sessionConfig: SessionConfig
+  }
+  profileData: {
+    [profileId: string]: ProfileData
+  }
+}
+
+PROFILEDATA (per user):
+ProfileData {
+  user: User
+  accounts: Account[]
+  transactions: Transaction[]
+  stockAssets: StockAsset[]
+  customStockPrices: CustomStockPrice[]
+  realEstateAssets: RealEstateAsset[]
+  cryptoAssets: CryptoAsset[]
+  dynamicAssets: DynamicAsset[]
+  assetBoxOrder: string[]
+  loginSessions: LoginSession[]
+  goals: Goal[]
+  goalContributions: GoalContribution[]
+  goalMilestones: GoalMilestone[]
+  goalFiles: GoalFile[]
+  dues: Due[]
+  dueFiles: DueFile[]
+  receipts: Receipt[]
+  inventoryItems: InventoryItem[]
+}
+
+3.2 LOCALSTORAGE IMPLEMENTATION
+--------------------------------
+
+STORAGE KEY: 'finance-app-data'
+
+PERSISTENCE LOGIC:
+- Save entire AppState to localStorage on every state change
+- Debounce saves to prevent performance issues
+- Parse on app load with error handling
+- Migrate old data formats to new structure automatically
+- Separate theme preference: 'finance-app-theme'
+
+DATA ISOLATION:
+- Each profile's data stored in profileData[profileId]
+- No data sharing between profiles
+- Current profile accessed via authState.currentProfileId
+- All operations check authentication and profile ownership
+
+================================================================================
+4. NAVIGATION & SIDEBAR
+================================================================================
+
+4.1 RESIZABLE SIDEBAR COMPONENT
+--------------------------------
+
+FUNCTIONALITY:
+- Default width: 240px
+- Minimum width: 180px
+- Maximum width: 400px
+- Drag handle on right edge (1px wide, expands to 3px on hover)
+- Visual indicator: vertical dots in center of handle
+- Cursor changes to ew-resize during drag
+- Smooth transitions on width change
+- Collapses icons/text when width < 200px
+
+VISUAL DESIGN:
+- Background: Gradient overlay with backdrop blur
+- Border right: Subtle border with 50% opacity
+- Padding: 16px (p-4)
+- Top section: App branding/logo
+- Middle section: Navigation links
+- Bottom section: Theme toggle + user profile
+
+4.2 NAVIGATION LINKS
+---------------------
+
+PRIMARY NAVIGATION (in order):
+1. Dashboard - Home icon
+   - Overview of all financial data
+   - Quick stats and widgets
+2. Personal Banking - Building2 icon
+   - Accounts and transactions
+   - Bill payments and dues
+3. Calendar - Calendar icon
+   - Transaction calendar view
+   - Scheduled payments
+4. Assets Overview - TrendingUp icon
+   - Stocks, real estate, crypto
+   - Asset performance tracking
+5. Liabilities - CreditCard icon
+   - Credit cards and debts
+   - Payment tracking
+6. Goals - Target icon
+   - Financial goals
+   - Savings targets and milestones
+7. Inventory - Package icon
+   - Personal item tracking
+   - Receipt linking
+8. Receipts - Receipt icon
+   - Receipt management
+   - Categorization and search
+9. Settings - Settings icon
+   - User profile
+   - App preferences
+   - Data export
+
+LINK BEHAVIOR:
+- Active link: Highlighted background, bold text
+- Hover state: Subtle background color change
+- Icon + label (label hidden when sidebar width < 200px)
+- Click: Immediate view change, smooth content transition
+
+4.3 BOTTOM CONTROLS
+--------------------
+
+THEME TOGGLE:
+- Sun icon (light mode) / Moon icon (dark mode)
+- Click toggles between modes
+- Persists preference to localStorage
+- Applies .dark class to root element
+- Smooth color transitions (300ms)
+
+USER PROFILE SECTION:
+- Shows current user's name
+- User icon avatar
+- Truncated text if sidebar narrow
+- Click behavior: Navigate to Settings → Personal Information
+
+================================================================================
+5. DASHBOARD PAGE (Main Overview)
+================================================================================
+
+5.1 LAYOUT STRUCTURE
+--------------------
+┌───────────────────────────────────────────────────┐
+│  Dashboard Header                                 │
+│  [Welcome, {User}] [Quick Stats Cards]            │
+├───────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐                │
+│  │ Total Balance│  │Net Worth    │                │
+│  │ Widget      │  │Widget       │                │
+│  └─────────────┘  └─────────────┘                │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Recent Transactions Table                    │ │
+│  │ (Last 10 transactions across all accounts)  │ │
+│  └──────────────────────────────────────────────┘ │
+├───────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐                │
+│  │ Spending by │  │Monthly Trend│                │
+│  │ Category    │  │Chart        │                │
+│  │ (Pie Chart) │  │(Line Chart) │                │
+│  └─────────────┘  └─────────────┘                │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Upcoming Goals & Milestones                  │ │
+│  │ (Progress bars, target dates)                │ │
+│  └──────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────┘
+
+5.2 DASHBOARD WIDGETS
+----------------------
+
+TOTAL BALANCE CARD:
+- Large number display
+- Calculation: Sum all accounts minus credit card balances
+- Color coding: Green if positive, red if negative
+- Trend indicator: Up/down arrow with percentage change
+- Click: Navigate to Personal Banking
+
+NET WORTH CARD:
+- Includes: All accounts + all assets - all liabilities
+- Breakdown tooltip on hover
+- Sparkline chart showing 30-day trend
+- Click: Navigate to Assets Overview
+
+ACCOUNT SUMMARY CARDS:
+- Show top 3 accounts by balance
+- Account type icon + name
+- Current balance
+- Quick action button (Add Transaction)
+- Click: Navigate to specific account in Banking
+
+RECENT TRANSACTIONS TABLE:
+- Columns: Date, Description, Category, Amount, Account
+- Last 10 transactions sorted by date (newest first)
+- Color-coded amounts: Green (income), Red (expense)
+- Row click: Open transaction details dialog
+- Category badges with color coding
+- Store icon detection for merchant names
+
+SPENDING BY CATEGORY CHART:
+- Pie chart or donut chart
+- Current month data
+- Top 5 categories shown
+- Legend with percentages
+- Click segment: Filter transactions by category
+
+MONTHLY TREND CHART:
+- Line chart showing income vs expenses
+- Last 6 months of data
+- Two lines: Income (green), Expenses (red)
+- Tooltip shows exact amounts
+- Responsive to window size
+
+GOALS PROGRESS SECTION:
+- Card-based layout
+- Each goal shows:
+  * Goal name + category icon
+  * Progress bar (current/target)
+  * Percentage complete
+  * Days remaining until target date
+  * Priority badge
+- Sorted by calculated priority (critical → high → medium → low)
+- Click: Navigate to Goals page
+- Show max 5 goals, "View All" button
+
+================================================================================
+6. PERSONAL BANKING PAGE
+================================================================================
+
+6.1 OVERALL LAYOUT
+-------------------
+┌───────────────────────────────────────────────────┐
+│  Personal Banking Header                          │
+│  [Total Balance] [+Add Account]                   │
+├───────────────────────────────────────────────────┤
+│  ┌─────────────────────────────────────────────┐  │
+│  │ Accounts Tabs                               │  │
+│  │ [All] [Checking] [Savings] [Credit Cards]   │  │
+│  └─────────────────────────────────────────────┘  │
+├───────────────────────────────────────────────────┤
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐        │
+│  │ Account  │  │ Account  │  │ Account  │        │
+│  │ Card 1   │  │ Card 2   │  │ Card 3   │        │
+│  │          │  │          │  │          │        │
+│  │ Balance  │  │ Balance  │  │ Balance  │        │
+│  │ [View]   │  │ [View]   │  │ [View]   │        │
+│  └──────────┘  └──────────┘  └──────────┘        │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Transactions Section                         │ │
+│  │ [Search] [Filter] [+Add Transaction]         │ │
+│  │                                              │ │
+│  │ Transaction List (sortable, filterable)     │ │
+│  │ - Date | Description | Category | Amount    │ │
+│  │ - Receipts attached (file icon)             │ │
+│  │ - Edit/Delete actions                       │ │
+│  └──────────────────────────────────────────────┘ │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Dues & Bills Section (Expandable)           │ │
+│  │ - Person/Company name                       │ │
+│  │ - Amount owed                               │ │
+│  │ - Due date                                  │ │
+│  │ - Mark as Paid button                       │ │
+│  │ - Attach files/notes                        │ │
+│  └──────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────┘
+
+6.2 ACCOUNT MANAGEMENT
+-----------------------
+
+ACCOUNT TYPES:
+1. Checking - Daily transactions, debit card
+2. Savings - Interest-bearing, APY tracking
+3. Money Market - Higher interest savings
+4. Certificate of Deposit (CD) - Fixed-term deposit
+5. Credit Card - Revolving credit (negative balance)
+6. Investment - Brokerage account
+
+ACCOUNT CARD DISPLAY:
+- Bank logo/icon (if bank name detected)
+- Account name (user-defined)
+- Account type badge
+- Current balance (large, prominent)
+- APY percentage (if applicable)
+- Interest earned calculation (if APY > 0)
+- Last 4 digits of account number (masked: ****1234)
+- Quick actions dropdown:
+  * Add Transaction
+  * View Details
+  * Edit Account
+  * Delete Account (with confirmation)
+
+ADD ACCOUNT DIALOG:
+Required fields:
+  - Account Name (free text)
+  - Account Type (dropdown selection)
+  - Bank Name (free text with autocomplete)
+  - Initial Balance (number, can be negative for credit)
+Optional fields:
+  - Routing Number (9 digits, masked)
+  - Account Number (masked display, show last 4)
+  - Website URL (for online banking)
+  - APY (Annual Percentage Yield, number 0-100)
+  - Created Date (for APY calculation, defaults to today)
+Validation:
+  - Name required, 3-100 characters
+  - Balance required, numeric
+  - APY optional, 0-100 if provided
+  - Account number unique per user
+On save:
+  - Generate unique ID
+  - Add to accounts array
+  - Show success toast
+  - Close dialog
+  - Refresh account list
+
+EDIT ACCOUNT:
+- Pre-populate all fields with current values
+- Allow editing all fields except:
+  * Account ID (hidden)
+  * Created Date (if APY tracking active)
+- Balance editing:
+  * Show warning: "Changing balance directly does not create transaction"
+  * Suggest using Add Transaction instead
+  * Allow override for reconciliation
+- On save:
+  * Update account object
+  * Recalculate total balance
+  * Update any affected transactions
+  * Show success toast
+
+DELETE ACCOUNT:
+- Check if any transactions reference this account
+- If transactions exist:
+  * Show error: "Cannot delete account with transactions"
+  * Offer to view transactions
+  * Suggest moving transactions to another account first
+- If no transactions:
+  * Show confirmation dialog
+  * List account details (name, type, balance)
+  * Require confirmation button click
+  * On confirm:
+    - Remove from accounts array
+    - Show success toast
+    - Refresh account list
+
+APY INTEREST CALCULATION:
+- Only for accounts with apy > 0 and createdDate set
+- Formula: balance * (apy/100/365) * daysSinceCreation
+- Display in account card as "Interest Earned: $X.XX"
+- Tooltip explains calculation
+- Updates daily automatically
+- Not added to balance (informational only)
+
+6.3 TRANSACTION MANAGEMENT
+---------------------------
+
+TRANSACTION STRUCTURE:
+Transaction {
+  id: string
+  accountId: string
+  type: "transaction" | "bill"
+  description: string
+  amount: number  // Positive or negative
+  category: string
+  location: string (optional)
+  date: string (ISO)
+  receipt: string (base64, optional)
+  receiptName: string (optional)
+  status: "completed" | "pending" | "scheduled"
+  isRecurring: boolean
+  recurringFrequency: "weekly" | "monthly" | "yearly" (optional)
+  dueDate: string (for bills, optional)
+}
+
+ADD TRANSACTION DIALOG:
+Fields:
+  - Account (dropdown, required) - Select from user's accounts
+  - Type (radio: Transaction / Bill)
+  - Description (text, required, 3-200 chars)
+  - Amount (number, required)
+    * Option: Mark as Income/Expense (toggles sign)
+    * Credit cards: Reverse logic (expense adds, payment subtracts)
+  - Category (dropdown with custom add)
+    * Predefined: Groceries, Dining, Transportation, Shopping, 
+                  Entertainment, Bills, Healthcare, etc.
+    * Custom category input field
+  - Location (text, optional) - Store/merchant name
+  - Date (date picker, defaults to today)
+  - Status (dropdown: Completed, Pending, Scheduled)
+  - Receipt (file upload)
+    * Accept: PDF, PNG, JPG, JPEG
+    * Max size: 5MB
+    * Convert to base64 for storage
+    * Preview thumbnail
+    * Remove option
+  - Recurring (checkbox)
+    * If checked, show frequency dropdown
+    * Frequency: Weekly, Monthly, Yearly
+    * Creates series of future transactions
+  - Due Date (for bills only)
+
+Validation:
+  - All required fields must be filled
+  - Amount must be non-zero number
+  - Date cannot be more than 1 year in future
+  - Receipt file size check
+
+On save:
+  - Generate unique ID
+  - Convert amount to number (positive/negative based on type)
+  - If credit card:
+    * Expense: Add to balance (increases debt)
+    * Payment: Subtract from balance (reduces debt)
+  - If regular account:
+    * Income: Add to balance
+    * Expense: Subtract from balance
+  - Update account balance
+  - Add to transactions array
+  - Show success toast
+  - Close dialog
+  - Refresh transaction list
+
+TRANSACTION LIST VIEW:
+Table layout with columns:
+  1. Date (formatted: MM/DD/YYYY)
+  2. Account Name (badge with icon)
+  3. Description (truncated with tooltip)
+  4. Category (colored badge)
+  5. Location (if available)
+  6. Amount (color-coded: green positive, red negative)
+  7. Status badge
+  8. Receipt icon (if attached)
+  9. Actions (Edit, Delete)
+
+Sorting:
+  - Default: Date descending (newest first)
+  - Click column headers to sort
+  - Toggle ascending/descending
+  - Remember sort preference
+
+Filtering:
+  - Account filter (multi-select dropdown)
+  - Category filter (multi-select)
+  - Date range picker (start/end)
+  - Status filter (checkboxes)
+  - Search box (searches description, location)
+  - "Clear Filters" button
+
+Pagination:
+  - Show 25 transactions per page
+  - Page controls at bottom
+  - Show total count
+  - Jump to page input
+
+STORE ICON DETECTION:
+- Parse transaction description for known store names
+- Display appropriate icon:
+  * Amazon → Package icon
+  * Walmart → Shopping cart
+  * Gas stations → Fuel pump
+  * Restaurants → Utensils
+  * Banks → Building
+  * Generic → Circle icon
+- Case-insensitive matching
+- Fallback to category icon if no match
+
+TRANSACTION EDIT:
+- Same dialog as Add Transaction
+- Pre-populate all fields
+- Allow changing any field except ID
+- Balance adjustment logic:
+  * Calculate difference between old and new amount
+  * Adjust account balance accordingly
+  * Handle account change (decrease old, increase new)
+- On save:
+  * Update transaction object
+  * Recalculate account balance(s)
+  * Show success toast
+  * Refresh list
+
+TRANSACTION DELETE:
+- Show confirmation dialog
+- Display transaction details
+- Warning: "This will reverse the balance change"
+- On confirm:
+  * Reverse balance change in account
+  * Remove from transactions array
+  * Delete associated receipt if exists
+  * Show success toast
+  * Refresh list
+
+6.4 DUES & BILLS SECTION
+-------------------------
+
+DUES STRUCTURE:
+Due {
+  id: string
+  personName: string  // Who owes or who you owe
+  amount: number
+  whatFor: string  // Description
+  notes: string (optional)
+  date: string  // When entered
+  isPaid: boolean
+  attachments: DueFile[]
+  createdDate: string
+  dueDate: string (optional)
+}
+
+DUES DISPLAY:
+- Expandable section below transactions
+- Header shows count: "Dues & Bills (X)"
+- Click to expand/collapse
+- Grid layout of due cards
+
+DUE CARD:
+- Person/company name (heading)
+- Amount with currency symbol
+- "What For" description
+- Due date (if set) with urgency indicator:
+  * Red: Overdue
+  * Orange: Due within 7 days
+  * Yellow: Due within 30 days
+  * Gray: No due date or far future
+- Notes section (expandable)
+- Attachment count badge
+- "Mark as Paid" button
+- Edit and Delete icons
+
+ADD DUE DIALOG:
+Fields:
+  - Person/Company Name (text, required)
+  - Amount (number, required)
+  - What For (textarea, required)
+  - Due Date (date picker, optional)
+  - Notes (textarea, optional)
+  - Attachments (multiple file upload)
+    * PDF, images accepted
+    * Preview thumbnails
+    * Remove individual files
+On save:
+  - Generate ID
+  - Set createdDate
+  - isPaid = false
+  - Add to dues array
+  - Show success toast
+
+MARK AS PAID:
+Click "Mark as Paid" button
+Show confirmation: "Mark this as paid?"
+Options:
+  - "Yes, create transaction" → Opens Add Transaction dialog pre-filled:
+    * Description: "Payment to {personName} for {whatFor}"
+    * Amount: Due amount
+    * Category: "Debt Payment" or "Bill Payment"
+    * Creates transaction AND marks due as paid
+  - "Yes, just mark paid" → Sets isPaid = true, no transaction
+  - "Cancel"
+Paid dues:
+  - Grayed out appearance
+  - Checkmark badge
+  - Move to bottom of list
+  - "Mark as Unpaid" option
+
+DUE FILE ATTACHMENTS:
+- Upload multiple files per due
+- Store as base64 in DueFile objects
+- Each file has:
+  * Unique ID
+  * Name
+  * Type (pdf, png, jpg, jpeg)
+  * Size (bytes)
+  * Upload date
+  * Content (base64)
+- Preview options:
+  * PDFs: Download to view
+  * Images: Modal preview
+- Delete individual files with confirmation
+
+================================================================================
+7. CALENDAR PAGE
+================================================================================
+
+7.1 LAYOUT
+----------
+┌───────────────────────────────────────────────────┐
+│  Calendar View Header                             │
+│  [Month/Year Selector] [Today] [View Options]     │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │  Su  Mo  Tu  We  Th  Fr  Sa                  │ │
+│  │                      1   2   3               │ │
+│  │  4   5   6   7   8   9   10                  │ │
+│  │      $50 $200                                │ │
+│  │  11  12  13  14  15  16  17                  │ │
+│  │      $35      $1000                          │ │
+│  │  ...                                         │ │
+│  └──────────────────────────────────────────────┘ │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Selected Date Details                        │ │
+│  │ Transactions on {Date}:                      │ │
+│  │ - Transaction 1                              │ │
+│  │ - Transaction 2                              │ │
+│  │ - ...                                        │ │
+│  └──────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────┘
+
+7.2 CALENDAR FUNCTIONALITY
+---------------------------
+
+MONTH NAVIGATION:
+- Previous/Next month arrows
+- Month/Year dropdown selectors
+- "Today" button to return to current month
+- Keyboard shortcuts: Arrow keys to navigate
+
+DATE CELL DISPLAY:
+- Date number (top)
+- Transaction dots (colored by category)
+- Total amount for the day (bottom)
+  * Green if net positive
+  * Red if net negative
+  * Size of number indicates magnitude
+- Hover: Tooltip with transaction summary
+- Click: Show details in side panel
+
+TRANSACTION INDICATORS:
+- Small colored dots below date number
+- Each transaction gets a dot
+- Color matches category color
+- Max 5 dots shown, then "+X more" text
+- Scheduled transactions shown with dashed border
+
+SELECTED DATE PANEL:
+- Shows when a date is clicked
+- Lists all transactions for that date
+- Sortable by time (if time recorded)
+- Mini transaction cards with:
+  * Account icon
+  * Description
+  * Category badge
+  * Amount
+  * Click to view/edit transaction
+- "Add Transaction" button (pre-fills date)
+- Summary totals at bottom
+
+RECURRING TRANSACTION PREVIEW:
+- Shows future instances of recurring transactions
+- Different styling (lighter/transparent)
+- Tooltip: "Scheduled (from recurring setup)"
+- Not editable until date arrives
+
+BILL DUE DATE HIGHLIGHTS:
+- Bills with due dates show on calendar
+- Special badge/icon to distinguish from transactions
+- Color-coded by urgency
+- Click to view/pay bill
+
+================================================================================
+8. ASSETS OVERVIEW PAGE
+================================================================================
+
+8.1 LAYOUT STRUCTURE
+---------------------
+┌───────────────────────────────────────────────────┐
+│  Assets Overview Header                           │
+│  [Total Asset Value] [+Add Asset]                 │
+├───────────────────────────────────────────────────┤
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐        │
+│  │ Stocks   │  │Real Estate│ │ Crypto   │        │
+│  │ $X,XXX   │  │ $X,XXX    │ │ $X,XXX   │        │
+│  │ +X.XX%   │  │ +X.XX%    │ │ +X.XX%   │        │
+│  └──────────┘  └──────────┘  └──────────┘        │
+├───────────────────────────────────────────────────┤
+│  [Stocks Tab] [Real Estate Tab] [Crypto Tab]      │
+│  [Dynamic Assets Tab]                             │
+│                                                   │
+│  Current Tab Content:                             │
+│  - Asset cards with details                       │
+│  - Performance charts                             │
+│  - Add/Edit/Delete actions                        │
+└───────────────────────────────────────────────────┘
+
+8.2 STOCK ASSETS
+-----------------
+
+STOCK ASSET STRUCTURE:
+StockAsset {
+  id: string
+  accountId: string  // Link to investment account
+  symbol: string  // Ticker symbol
+  shares: number
+  purchasePrice: number  // Price per share
+  purchaseDate: string
+  currentPrice: number (optional)
+}
+
+CUSTOM STOCK PRICES:
+CustomStockPrice {
+  id: string
+  symbol: string
+  exchange: string
+  stockType: "Individual" | "ETF"
+  typeOfStock: "Growth" | "Value" | "Dividend" | "Income"
+  dividendPercentage: number (optional)
+  currentPrice: number
+  lastUpdated: string
+}
+
+ADD STOCK ASSET DIALOG:
+Fields:
+  - Investment Account (dropdown from investment-type accounts)
+  - Stock Symbol (text, uppercase auto-convert)
+  - Number of Shares (number, decimal allowed)
+  - Purchase Price per Share (number)
+  - Purchase Date (date picker)
+  - Current Price (optional, links to custom prices)
+Custom Price Setup button:
+  - Opens secondary dialog
+  - Exchange name
+  - Stock type selection
+  - Type of stock selection
+  - Dividend percentage (if applicable)
+  - Current price
+  - Saves to customStockPrices array
+Calculation display:
+  - Total Investment: shares × purchasePrice
+  - Current Value: shares × currentPrice
+  - Gain/Loss: currentValue - totalInvestment
+  - Percentage: (gain/loss) / totalInvestment × 100
+
+STOCK ASSET CARD:
+- Header: Symbol + company name (if known)
+- Subheader: Exchange + stock type badges
+- Body:
+  * Shares owned
+  * Purchase price (per share)
+  * Current price (per share)
+  * Total investment
+  * Current value
+  * Gain/loss with color coding
+  * Percentage change with arrow
+  * Dividend info (if applicable)
+- Chart: Price history line chart (if multiple price updates)
+- Actions:
+  * Edit (all fields except history)
+  * Delete (with confirmation)
+  * Update Price (opens quick price update dialog)
+
+STOCKS SUMMARY VIEW:
+Aggregate card showing:
+  - Total stocks value
+  - Total gain/loss
+  - Overall portfolio percentage
+  - Best performer (highest % gain)
+  - Worst performer
+Sortable list by:
+  - Symbol (alphabetical)
+  - Value (high to low)
+  - Gain/loss amount
+  - Gain/loss percentage
+  - Purchase date
+Filter by:
+  - Stock type
+  - Account
+  - Gain/loss (positive/negative/all)
+
+8.3 REAL ESTATE ASSETS
+-----------------------
+
+REAL ESTATE STRUCTURE:
+RealEstateAsset {
+  id: string
+  name: string  // Property name/identifier
+  type: "house" | "condo" | "apartment" | "land" | "commercial" | "other"
+  currentValue: number  // Current market value
+  purchasePrice: number  // Original purchase price
+  purchaseDate: string
+  address: string (optional)
+  notes: string (optional)
+}
+
+ADD REAL ESTATE DIALOG:
+Fields:
+  - Property Name (text, required)
+  - Property Type (dropdown, required)
+  - Current Market Value (number, required)
+  - Purchase Price (number, required)
+  - Purchase Date (date picker, required)
+  - Address (text, optional)
+  - Notes (textarea, optional)
+Automatic calculations:
+  - Equity: currentValue - purchasePrice
+  - Appreciation: (equity / purchasePrice) × 100
+  - Years owned: Current date - purchase date
+
+REAL ESTATE CARD:
+- Header: Property name + type icon
+- Map placeholder (if address provided)
+- Details:
+  * Address (if provided)
+  * Purchase price + date
+  * Current value
+  * Equity amount
+  * Appreciation percentage
+  * Years owned
+- Edit/Delete actions
+- Notes section (expandable)
+
+REAL ESTATE SUMMARY:
+- Total real estate value
+- Total equity
+- Average appreciation
+- Property count by type (pie chart)
+
+8.4 CRYPTO ASSETS
+------------------
+
+CRYPTO STRUCTURE:
+CryptoAsset {
+  id: string
+  symbol: string  // BTC, ETH, etc.
+  name: string (optional)  // Bitcoin, Ethereum
+  amount: number  // Quantity of coins
+  purchasePrice: number  // Price per coin at purchase
+  purchaseDate: string
+}
+
+ADD CRYPTO DIALOG:
+Fields:
+  - Crypto Symbol (text, uppercase)
+  - Crypto Name (text, optional)
+  - Amount (number, many decimals)
+  - Purchase Price (per coin)
+  - Purchase Date
+Note: No live prices (user must update manually)
+Manual price update feature
+
+CRYPTO CARD:
+- Symbol + name + logo (if recognized)
+- Amount owned
+- Purchase price per coin
+- Total investment
+- Update price button
+- Gain/loss (if price updated)
+- Delete action
+
+8.5 DYNAMIC ASSETS
+-------------------
+
+DYNAMIC ASSET STRUCTURE:
+DynamicAsset {
+  id: string
+  type: string  // User-defined type
+  name: string
+  value: number  // Current value
+  purchasePrice: number
+  purchaseDate: string
+  description: string (optional)
+  notes: string (optional)
+}
+
+PURPOSE:
+- Allow users to track ANY asset not in predefined categories
+- Examples: Collectibles, art, jewelry, vehicles, equipment
+
+ADD DYNAMIC ASSET:
+Fields:
+  - Asset Type (text, user-defined)
+  - Asset Name (text)
+  - Current Value (number)
+  - Purchase Price (number)
+  - Purchase Date
+  - Description
+  - Notes
+Flexible structure for any asset type
+
+ASSET BOX REORDERING:
+- User can drag-and-drop summary boxes
+- Reorder: Total, Stocks, Real Estate, Crypto
+- Preference saved to assetBoxOrder array
+- Persists across sessions
+
+================================================================================
+9. LIABILITIES PAGE
+================================================================================
+
+9.1 CREDIT CARD MANAGEMENT
+---------------------------
+
+DISPLAY:
+Shows all credit card type accounts
+Each card displays:
+  - Card name
+  - Bank/issuer
+  - Current balance (debt amount)
+  - Credit limit (if set)
+  - Utilization percentage
+  - Last payment date
+  - Minimum payment (if tracked)
+Color-coded:
+  - Green: Low utilization (< 30%)
+  - Yellow: Medium (30-70%)
+  - Red: High (> 70%)
+
+ADD CREDIT CARD:
+Same as adding account with type="credit_card"
+Additional fields:
+  - Credit Limit (optional)
+  - Interest Rate (APR, optional)
+  - Minimum Payment (optional)
+  - Due Date (day of month, 1-31)
+
+PAYMENT TRACKING:
+"Make Payment" button on each card
+Opens transaction dialog pre-filled:
+  - Account: This credit card
+  - Type: Payment (negative amount)
+  - Description: "Credit card payment"
+  - Category: "Debt Payment"
+Payment reduces card balance (debt)
+
+CREDIT UTILIZATION CHART:
+- Visual bar showing utilization per card
+- Overall utilization across all cards
+- Recommendations to stay under 30%
+
+9.2 DEBT TRACKING
+------------------
+
+OTHER LIABILITIES:
+- Personal loans
+- Car loans
+- Student loans
+- Mortgages (if tracked separately from real estate)
+
+STRUCTURE:
+Similar to dynamic assets but for debts
+Fields:
+  - Debt type
+  - Creditor name
+  - Current balance
+  - Original amount
+  - Interest rate
+  - Monthly payment
+  - Due date
+  - Remaining term
+
+DEBT SUMMARY:
+- Total debt amount
+- Monthly payment obligations
+- Debt-to-income ratio (if income tracked)
+- Payoff timeline projections
+
+================================================================================
+10. GOALS PAGE
+================================================================================
+
+10.1 GOALS STRUCTURE
+---------------------
+Goal {
+  id: string
+  name: string
+  targetAmount: number
+  currentAmount: number
+  targetDate: string
+  priority: "low" | "medium" | "high" | "critical"
+  calculatedPriority: "low" | "medium" | "high" | "critical"  // Auto-calc
+  category: "vacation" | "emergency_fund" | "car" | "house" | 
+            "education" | "retirement" | "wedding" | "debt_payoff" | 
+            "business" | "other"
+  term: "short" | "medium" | "long"  // short: weeks/months, 
+                                      // medium: 1-3 years, long: 3+ years
+  description: string (optional)
+  fundingMethod: "manual" | "automated" | "roundup" | "recurring"
+  automatedDetails: {
+    accountId: string (optional)
+    percentage: number (optional)
+  }
+  recurringDetails: {
+    amount: number
+    frequency: "daily" | "weekly" | "monthly"
+  }
+  roundupDetails: {
+    accountId: string (optional)
+    multiplier: number (optional)
+  }
+  contributions: GoalContribution[]
+  milestones: GoalMilestone[]
+  files: GoalFile[]
+  isActive: boolean
+  createdDate: string
+  lastUpdated: string
+}
+
+10.2 GOALS DISPLAY
+-------------------
+
+LAYOUT:
+┌───────────────────────────────────────────────────┐
+│  Goals Header                                     │
+│  [Total Saved] [+New Goal] [Filter] [Sort]        │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Goal Card 1 (Critical Priority)              │ │
+│  │ [Progress Bar] 75% Complete                  │ │
+│  │ $7,500 of $10,000                            │ │
+│  │ Target: Dec 31, 2025 (45 days left)          │ │
+│  │ [Add Contribution] [Milestones] [Files]      │ │
+│  └──────────────────────────────────────────────┘ │
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Goal Card 2 (High Priority)                  │ │
+│  │ ...                                          │ │
+│  └──────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────┘
+
+ADD GOAL DIALOG:
+Basic Info Tab:
+  - Goal Name (required, 3-100 chars)
+  - Category (dropdown with icons)
+  - Target Amount (required, positive number)
+  - Current Amount (optional, defaults to 0)
+  - Target Date (required, date picker)
+  - Priority (dropdown: Low, Medium, High, Critical)
+  - Term (auto-calculated from date, can override)
+  - Description (textarea, optional)
+
+Funding Method Tab:
+  Radio selection:
+    1. Manual: User adds contributions manually
+    2. Automated: Percentage of account transferred automatically
+       - Select account
+       - Enter percentage (1-100)
+       - Frequency: Daily, Weekly, Monthly
+    3. Round-up: Round up transactions to nearest dollar/amount
+       - Select account
+       - Round-up multiplier (nearest $1, $5, $10)
+       - Difference goes to goal
+    4. Recurring: Fixed amount on schedule
+       - Amount per contribution
+       - Frequency
+
+Milestones Tab:
+  - Add milestone markers
+  - Each milestone:
+    * Title
+    * Target amount (within goal range)
+    * Description
+    * Achieved checkbox
+  - Example: "First $1000", "Halfway there", "90% complete"
+
+Files Tab:
+  - Attach inspiration/planning files
+  - Upload PDFs, images
+  - Description per file
+  - Preview thumbnails
+
+CALCULATED PRIORITY SYSTEM:
+- Overrides manual priority if enabled
+- Formula considers:
+  * Days until target date (urgency)
+  * Percentage complete (progress)
+  * Amount remaining (magnitude)
+- Logic:
+  * Critical: < 30 days remaining, < 50% complete
+  * High: < 90 days remaining, < 70% complete
+  * Medium: < 180 days remaining, < 80% complete
+  * Low: Everything else
+- User can toggle between manual and calculated priority
+
+10.3 CONTRIBUTIONS
+-------------------
+
+GOALCONTRIBUTION STRUCTURE:
+GoalContribution {
+  id: string
+  goalId: string
+  amount: number
+  date: string
+  type: "manual" | "automated" | "roundup" | "recurring"
+  note: string (optional)
+  transactionId: string (optional)  // Link to transaction
+  accountId: string (optional)  // Source account
+}
+
+ADD CONTRIBUTION:
+Click "Add Contribution" on goal card
+Dialog fields:
+  - Amount (required)
+  - Date (defaults to today)
+  - Source Account (optional, dropdown)
+  - Note (optional)
+  - "Create Transaction" checkbox:
+    * If checked, creates transaction in selected account
+    * Links contribution to transaction
+    * Category: "Savings - {Goal Name}"
+On save:
+  - Add to goalContributions array
+  - Increase goal's currentAmount
+  - Update lastUpdated timestamp
+  - If creates transaction:
+    * Deduct from account balance
+    * Link transaction and contribution
+  - Show success toast
+  - Refresh goal display
+
+CONTRIBUTION HISTORY:
+- Expandable section in goal card
+- Table showing:
+  * Date
+  * Amount
+  * Type
+  * Source account (if any)
+  * Note
+  * Edit/Delete actions
+- Sortable by date
+- Summary: Total contributed, average per contribution
+
+AUTOMATIC CONTRIBUTIONS:
+- For goals with automated/recurring funding
+- System generates contributions automatically (simulated)
+- User can enable/disable automation
+- Preview next 5 contributions
+- Edit funding settings
+
+10.4 MILESTONES
+----------------
+
+MILESTONE DISPLAY:
+- Visual checkpoint markers on progress bar
+- Each milestone shows:
+  * Position on bar (percentage)
+  * Title
+  * Target amount
+  * Achieved status (checkmark if reached)
+  * Achieved date (if reached)
+- Click to view details/edit
+
+ADD MILESTONE:
+- Title (required)
+- Target amount (required, within 0 to goal target)
+- Description (optional)
+- Validation: Amount must be between current and target
+- Auto-check achieved if currentAmount >= targetAmount
+
+MILESTONE ACHIEVEMENTS:
+When contribution pushes past milestone amount:
+  - Show celebration toast
+  - Mark milestone as achieved
+  - Record achievement date
+  - Visual confetti/animation (optional)
+
+10.5 GOAL FILES
+----------------
+
+FILE ATTACHMENT:
+Upload documents related to goal
+Use cases:
+  - House goals: Listing screenshots, inspection reports
+  - Vacation goals: Itinerary, hotel confirmations
+  - Car goals: Vehicle specs, price quotes
+  - Education: Course catalogs, scholarship info
+Each file:
+  - Name
+  - Type (PDF, image)
+  - Size
+  - Upload date
+  - Description
+  - Preview/download option
+Max 10 files per goal
+Total size limit: 50MB per goal
+
+================================================================================
+11. INVENTORY PAGE
+================================================================================
+
+11.1 PURPOSE
+-------------
+Track personal belongings for:
+- Insurance purposes
+- Organization
+- Value tracking
+- Receipt linking
+
+11.2 INVENTORY ITEM STRUCTURE
+------------------------------
+InventoryItem {
+  id: string
+  name: string
+  datePurchased: string
+  brand: string
+  category: string
+  description: string (optional)
+  picture: string (base64, optional)
+  pictureName: string (optional)
+  pictureType: "png" | "jpg" | "jpeg" (optional)
+  pictureSize: number (optional)
+  creditCardId: string  // Reference to credit card account
+  receiptId: string  // Reference to receipt
+  createdDate: string
+}
+
+11.3 LAYOUT
+-----------
+┌───────────────────────────────────────────────────┐
+│  Inventory Header                                 │
+│  [Total Items: X] [Total Value: $X] [+Add Item]   │
+├───────────────────────────────────────────────────┤
+│  [Search] [Filter by Category] [Sort]             │
+├───────────────────────────────────────────────────┤
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐        │
+│  │ [Photo]  │  │ [Photo]  │  │ [Photo]  │        │
+│  │ Item 1   │  │ Item 2   │  │ Item 3   │        │
+│  │ Brand    │  │ Brand    │  │ Brand    │        │
+│  │ Category │  │ Category │  │ Category │        │
+│  │ $XXX     │  │ $XXX     │  │ $XXX     │        │
+│  │ [View]   │  │ [View]   │  │ [View]   │        │
+│  └──────────┘  └──────────┘  └──────────┘        │
+└───────────────────────────────────────────────────┘
+
+11.4 ADD INVENTORY ITEM
+------------------------
+
+DIALOG FIELDS:
+- Item Name (required, 3-200 chars)
+- Brand (text, optional)
+- Category (dropdown with custom):
+  * Electronics
+  * Furniture
+  * Appliances
+  * Jewelry
+  * Clothing
+  * Tools
+  * Sports Equipment
+  * Musical Instruments
+  * Art & Collectibles
+  * Custom...
+- Date Purchased (date picker, required)
+- Description (textarea, optional)
+- Photo Upload:
+  * Take photo or upload
+  * Preview thumbnail
+  * Crop/rotate options
+  * Store as base64
+- Credit Card Used (dropdown from credit cards)
+  * Links to specific card account
+  * For tracking what was bought on which card
+- Receipt (dropdown from receipts)
+  * Links to receipt if available
+  * "Create new receipt" option
+  * Opens receipt creation dialog pre-filled
+
+ITEM VALUE:
+- Pulled from linked receipt amount
+- If no receipt: Manual entry option
+- Can edit/override
+
+11.5 ITEM DETAILS VIEW
+-----------------------
+
+FULL SCREEN MODAL:
+- Large photo display (if available)
+- All item details
+- Purchase info:
+  * Date purchased
+  * Credit card used
+  * Receipt link (click to view)
+  * Amount paid
+- Description
+- Edit/Delete buttons
+- "View Receipt" button (opens receipt in new view)
+
+ITEM CARD VIEW:
+- Grid layout (2-4 columns depending on screen)
+- Each card:
+  * Photo thumbnail (or placeholder icon)
+  * Item name
+  * Brand
+  * Category badge
+  * Purchase date
+  * Value (if available)
+  * Hover: Quick actions (View, Edit, Delete)
+
+11.6 INVENTORY SEARCH & FILTER
+-------------------------------
+
+SEARCH:
+- Search by: Name, brand, description
+- Real-time filtering as user types
+- Highlight matching text
+
+FILTERS:
+- Category (multi-select)
+- Date range (purchased between X and Y)
+- Credit card (which card was used)
+- Has receipt (yes/no/all)
+- Has photo (yes/no/all)
+- Value range (min/max)
+
+SORT OPTIONS:
+- Name (A-Z, Z-A)
+- Date purchased (newest/oldest)
+- Value (high to low, low to high)
+- Brand (A-Z)
+- Category
+
+STATISTICS:
+- Total item count
+- Total value (sum of all items)
+- Items by category (pie chart)
+- Items per credit card
+- Most expensive item
+- Recently added (last 7 days)
+
+================================================================================
+12. RECEIPTS PAGE
+================================================================================
+
+12.1 RECEIPT STRUCTURE
+-----------------------
+Receipt {
+  id: string
+  number: number  // Auto-incrementing: 1, 2, 3, ...
+  name: string  // Receipt title/name
+  type: "Personal" | "Business"
+  category: string  // Type of expense
+  location: string  // Store/merchant
+  amount: number
+  upload: string (base64, optional)  // PDF or image
+  uploadName: string (optional)
+  uploadType: "pdf" | "png" | "jpg" | "jpeg" (optional)
+  uploadSize: number (optional)
+  createdDate: string
+}
+
+12.2 PURPOSE
+-------------
+- Centralized receipt storage
+- Tax preparation
+- Expense tracking
+- Warranty/return reference
+- Link to transactions and inventory
+
+12.3 LAYOUT
+-----------
+┌───────────────────────────────────────────────────┐
+│  Receipts Header                                  │
+│  [Total: X] [Filter] [+New Receipt]               │
+├───────────────────────────────────────────────────┤
+│  [Search] [Type] [Category] [Date Range]          │
+├───────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Receipt #001 | Personal | Groceries          │ │
+│  │ Walmart | $127.43 | 01/15/2025              │ │
+│  │ [PDF Icon] [View] [Edit] [Delete]            │ │
+│  └──────────────────────────────────────────────┘ │
+│  ┌──────────────────────────────────────────────┐ │
+│  │ Receipt #002 | Business | Office Supplies    │ │
+│  │ Staples | $67.89 | 01/14/2025               │ │
+│  │ [Image Icon] [View] [Edit] [Delete]          │ │
+│  └──────────────────────────────────────────────┘ │
+└───────────────────────────────────────────────────┘
+
+12.4 ADD RECEIPT
+-----------------
+
+DIALOG FIELDS:
+- Receipt Number (auto-assigned, read-only)
+  * Sequential: Next available number
+  * If receipt deleted, subsequent receipts renumber
+- Receipt Name (required, 3-200 chars)
+  * Example: "Grocery shopping", "Office supplies", "Gas"
+- Type (required, radio buttons):
+  * Personal
+  * Business
+- Category (required, dropdown with custom):
+  * Groceries
+  * Dining
+  * Transportation
+  * Shopping
+  * Entertainment
+  * Office Supplies
+  * Medical
+  * Utilities
+  * Custom...
+- Location (required, text)
+  * Store/merchant name
+  * Autocomplete from previous locations
+- Amount (required, number)
+  * Total receipt amount
+- Receipt Upload (optional):
+  * File input accepting PDF, PNG, JPG, JPEG
+  * Max size: 10MB
+  * Preview before upload
+  * Converts to base64 for storage
+  * Compression for images
+
+VALIDATION:
+- All required fields must be filled
+- Amount must be positive number
+- File size check
+- File type validation
+
+ON SAVE:
+- Assign next receipt number
+- Store all data
+- Show success toast
+- Refresh receipt list
+
+12.5 RECEIPT DISPLAY
+---------------------
+
+LIST VIEW:
+Table/card hybrid layout
+Columns:
+  1. Receipt Number (e.g., "#0001")
+  2. Name
+  3. Type badge (Personal/Business)
+  4. Category badge
+  5. Location
+  6. Amount
+  7. Date
+  8. Attachment indicator (icon if file attached)
+  9. Actions (View, Edit, Delete)
+
+CARD VIEW (Alternative):
+- Grid of receipt cards
+- Each card shows:
+  * Large receipt number
+  * Name
+  * Type + category badges
+  * Location + amount
+  * Date
+  * Thumbnail of uploaded receipt (if image)
+  * PDF icon (if PDF)
+  * Action buttons
+
+12.6 RECEIPT DETAILS VIEW
+--------------------------
+
+FULL SCREEN MODAL:
+Left side: Receipt image/PDF viewer
+  - If image: Zoomable viewer
+  - If PDF: Embedded PDF viewer or download button
+  - Download option
+  - Print option
+Right side: Receipt details
+  - All metadata fields
+  - Edit button
+  - Delete button
+  - "Link to Transaction" button
+  - "Link to Inventory Item" button
+
+LINKING FEATURES:
+Link to Transaction:
+  - Search existing transactions
+  - Or create new transaction with receipt data pre-filled
+  - Attaches receipt to transaction
+Link to Inventory:
+  - Search existing inventory items
+  - Or create new item with receipt data pre-filled
+  - Associates receipt with item
+
+12.7 RECEIPT MANAGEMENT
+------------------------
+
+EDIT RECEIPT:
+- Same dialog as Add
+- Pre-populate all fields
+- Cannot change receipt number
+- Can replace uploaded file
+- On save:
+  * Update receipt object
+  * Show success toast
+  * Refresh list
+
+DELETE RECEIPT:
+- Show confirmation dialog
+- List receipt details
+- Warning: "This will also remove links to transactions and inventory"
+- On confirm:
+  * Remove from receipts array
+  * Renumber subsequent receipts (decrement all higher numbers)
+  * Update any linked transactions (clear receipt field)
+  * Update any linked inventory items (clear receiptId)
+  * Show success toast
+  * Refresh list
+
+RENUMBERING LOGIC:
+When receipt #5 is deleted:
+  - Receipt #6 becomes #5
+  - Receipt #7 becomes #6
+  - And so on...
+Ensures sequential numbering: 1, 2, 3, 4, 5... (no gaps)
+
+12.8 RECEIPT SEARCH & FILTER
+-----------------------------
+
+SEARCH:
+Search across:
+  - Receipt name
+  - Location
+  - Category
+  - Notes (if added)
+Real-time results
+
+FILTERS:
+- Type (Personal/Business/Both)
+- Category (multi-select)
+- Date range (created between X and Y)
+- Amount range (min/max)
+- Has attachment (yes/no/all)
+- Linked status:
+  * Linked to transaction
+  * Linked to inventory
+  * Not linked
+  * All
+
+SORT OPTIONS:
+- Receipt number (ascending/descending)
+- Date (newest/oldest)
+- Amount (high to low, low to high)
+- Name (A-Z, Z-A)
+- Location (A-Z)
+
+STATISTICS DASHBOARD:
+- Total receipts count
+- Personal vs Business breakdown
+- Total amount (sum of all)
+- By category (pie chart)
+- By month (bar chart)
+- Average receipt amount
+- Most frequent location
+- Largest receipt
+
+================================================================================
+13. SETTINGS PAGE
+================================================================================
+
+13.1 LAYOUT
+-----------
+┌───────────────────────────────────────────────────┐
+│  Settings Header                                  │
+├───────────────────────────────────────────────────┤
+│  ┌────────────┬───────────────────────────────── │
+│  │ Tabs:      │                                   │
+│  │            │  Current Tab Content              │
+│  │ ► Personal │                                   │
+│  │   Info     │  ...                              │
+│  │            │                                   │
+│  │   Password │                                   │
+│  │            │                                   │
+│  │   Theme    │                                   │
+│  │            │                                   │
+│  │   Custom   │                                   │
+│  │   Stocks   │                                   │
+│  │            │                                   │
+│  │   Sessions │                                   │
+│  │            │                                   │
+│  │   Export   │                                   │
+│  └────────────┴───────────────────────────────── │
+└───────────────────────────────────────────────────┘
+
+13.2 PERSONAL INFORMATION TAB
+------------------------------
+
+DISPLAY:
+- User profile card
+- Shows:
+  * Name (editable)
+  * Username (read-only after creation)
+  * Created date (read-only)
+  * Last login (read-only)
+- Edit Profile button
+- Delete Profile button (with confirmation)
+
+EDIT PROFILE DIALOG:
+Fields:
+  - Name (text, 3-50 characters)
+  - Username display (read-only, shown but not editable)
+Note: "Username cannot be changed after account creation"
+Save button updates user.name
+Cancel button closes without saving
+
+DELETE PROFILE:
+- As described in Authentication section
+- Requires typing "DELETE"
+- Shows all warnings
+- Cannot be undone
+
+13.3 PASSWORD TAB
+------------------
+
+CHANGE PASSWORD FORM:
+Fields:
+  - Current Password (password input, required)
+  - New Password (password input, required, min 8 chars)
+  - Confirm New Password (password input, required)
+Validation:
+  - Current password must match user.password exactly
+  - New password minimum 8 characters
+  - New and confirm must match
+  - New cannot be same as current (optional check)
+On submit:
+  - Validate all fields
+  - If valid:
+    * Update user.password
+    * Show success toast: "Password changed successfully"
+    * Clear form
+  - If invalid:
+    * Show specific error message
+    * Highlight error field
+
+PASSWORD REQUIREMENTS DISPLAY:
+Listed below form
+- Minimum 8 characters
+- Recommended: Mix of letters, numbers, symbols
+- Not stored encrypted (local app)
+
+13.4 THEME TAB
+---------------
+
+APPEARANCE SETTINGS:
+Theme selector:
+  - Light mode
+  - Dark mode
+  - System (auto-detect)
+Preview cards showing each theme
+Apply button (or auto-apply on selection)
+Current theme highlighted
+Persists to localStorage: 'finance-app-theme'
+
+COLOR CUSTOMIZATION (Optional Future Feature):
+- Accent color picker
+- Primary color picker
+- Preview changes live
+- Reset to defaults button
+
+13.5 CUSTOM STOCK PRICES TAB
+-----------------------------
+
+PURPOSE:
+- Manually set/update stock prices
+- Since no API integration, users maintain their own prices
+
+LAYOUT:
+┌──────────────────────────────────────────────────┐
+│ Custom Stock Prices                              │
+│ [+Add Custom Price]                              │
+├──────────────────────────────────────────────────┤
+│ Symbol | Exchange | Type | Price | Last Updated │
+│ AAPL   | NASDAQ  | Ind. | $175  | 01/15/2025   │
+│ [Edit] [Delete]                                  │
+│ TSLA   | NASDAQ  | Ind. | $245  | 01/14/2025   │
+│ [Edit] [Delete]                                  │
+│ VTI    | NYSE    | ETF  | $250  | 01/13/2025   │
+│ [Edit] [Delete]                                  │
+└──────────────────────────────────────────────────┘
+
+ADD/EDIT CUSTOM PRICE DIALOG:
+Fields:
+  - Stock Symbol (text, required, uppercase)
+  - Exchange (text, required) - e.g., NASDAQ, NYSE, TSE
+  - Stock Type (radio):
+    * Individual Stock
+    * ETF (Exchange Traded Fund)
+  - Type of Stock (dropdown):
+    * Growth
+    * Value
+    * Dividend
+    * Income
+  - Dividend Percentage (number, optional)
+    * Only if type = Dividend or Income
+  - Current Price (number, required)
+  - Last Updated (auto-set to now, read-only)
+On save:
+  - Add to customStockPrices array
+  - If symbol exists: Update existing
+  - If new: Add new entry
+  - Update any stock assets using this symbol
+  - Show success toast
+
+PRICE UPDATE:
+- Quick update button for each price
+- Opens small dialog with just price field
+- Updates lastUpdated timestamp
+- Propagates to all assets using this symbol
+
+13.6 LOGIN SESSIONS TAB
+------------------------
+
+PURPOSE:
+- Track app usage
+- Security monitoring
+- Session history
+
+SESSION STRUCTURE:
+LoginSession {
+  id: string
+  timestamp: string
+  ipAddress: string  // Or "Local" for desktop app
+  userAgent: string  // Browser/app info
+  location: string  // Or "Desktop App"
+  isActive: boolean
+}
+
+DISPLAY:
+┌──────────────────────────────────────────────────┐
+│ Active Sessions                                  │
+├──────────────────────────────────────────────────┤
+│ ● Current Session                                │
+│   Jan 15, 2025 9:30 AM                           │
+│   Desktop App - Windows 11                       │
+│   [Revoke]                                       │
+├──────────────────────────────────────────────────┤
+│ Session History (Last 10)                        │
+│ ○ Jan 14, 2025 2:15 PM                           │
+│   Desktop App - Windows 11                       │
+│ ○ Jan 13, 2025 8:00 AM                           │
+│   Desktop App - Windows 11                       │
+└──────────────────────────────────────────────────┘
+
+ADD LOGIN SESSION BUTTON:
+- Manually create session entry
+- For testing or logging access
+- Auto-fills current timestamp and system info
+
+REVOKE SESSION:
+- Marks session as inactive
+- If current session: Logs out user
+- Shows confirmation dialog
+
+SESSION SETTINGS:
+- Require re-authentication on app close (checkbox)
+- Session duration (days, 0 = always require)
+- Last session timestamp display
+
+13.7 DATA EXPORT TAB
+---------------------
+
+EXPORT OPTIONS:
+┌──────────────────────────────────────────────────┐
+│ Export Your Data                                 │
+├──────────────────────────────────────────────────┤
+│ Choose export format:                            │
+│                                                  │
+│ [JSON] Export as JSON                            │
+│ Complete data backup in machine-readable format  │
+│                                                  │
+│ [CSV] Export as CSV                              │
+│ Spreadsheet-compatible format for each data type │
+│                                                  │
+│ [TXT] Export as Text Summary                     │
+│ Human-readable summary report                    │
+├──────────────────────────────────────────────────┤
+│ What's included:                                 │
+│ ✓ User profile                                   │
+│ ✓ All accounts and transactions                  │
+│ ✓ Assets (stocks, real estate, crypto)          │
+│ ✓ Goals and contributions                        │
+│ ✓ Receipts metadata (files not included)        │
+│ ✓ Inventory items                                │
+│ ✓ Dues and bills                                 │
+│                                                  │
+│ Note: Receipt and inventory images are NOT       │
+│ exported (base64 data too large). Download       │
+│ individually if needed.                          │
+└──────────────────────────────────────────────────┘
+
+JSON EXPORT:
+- Single file: finance-data-{username}-{date}.json
+- Complete data structure
+- Can be re-imported to restore data
+- Pretty-printed for readability
+
+CSV EXPORT:
+- Multiple files zipped together:
+  * accounts.csv
+  * transactions.csv
+  * stock-assets.csv
+  * real-estate.csv
+  * crypto.csv
+  * goals.csv
+  * receipts.csv
+  * inventory.csv
+  * dues.csv
+- Headers in first row
+- UTF-8 encoding
+- Compatible with Excel, Google Sheets
+
+TEXT SUMMARY EXPORT:
+- Single file: finance-summary-{username}-{date}.txt
+- Formatted plain text
+- Sections:
+  * User profile
+  * Account summaries
+  * Transaction summaries by month
+  * Asset breakdown
+  * Goal progress
+  * Receipt totals
+  * Statistics and insights
+- Human-readable report
+
+================================================================================
+14. ADDITIONAL FEATURES & BEHAVIORS
+================================================================================
+
+14.1 TOAST NOTIFICATIONS
+-------------------------
+
+WHEN TO SHOW:
+- Successful operations (green)
+- Errors (red)
+- Warnings (yellow)
+- Info messages (blue)
+
+EXAMPLES:
+- "Account added successfully"
+- "Transaction deleted"
+- "Goal milestone achieved! 🎉"
+- "Password changed"
+- "Cannot delete account with transactions"
+
+BEHAVIOR:
+- Auto-dismiss after 3-5 seconds
+- Dismiss on click
+- Stack multiple toasts vertically
+- Slide in from top-right
+- Don't block content
+
+14.2 RESPONSIVE DESIGN
+-----------------------
+
+BREAKPOINTS:
+Mobile: < 768px
+  - Stack layouts vertically
+  - Hide sidebar (show hamburger menu)
+  - Collapse cards to single column
+  - Larger touch targets
+Tablet: 768px - 1024px
+  - 2-column layouts
+  - Condensed sidebar
+  - Medium-sized cards
+Desktop: > 1024px
+  - Full sidebar
+  - Multi-column layouts
+  - Large data tables
+  - Side-by-side panels
+
+MOBILE SIDEBAR:
+- Hamburger menu icon (top-left)
+- Slide-out drawer
+- Overlay background when open
+- Close on navigation or outside click
+- Same navigation links as desktop
+
+14.3 LOADING STATES
+--------------------
+
+WHEN TO SHOW:
+- Calculating large datasets
+- Generating exports
+- File uploads
+- Complex operations
+
+IMPLEMENTATION:
+- Skeleton screens for initial load
+- Spinner overlays for actions
+- Progress bars for file uploads
+- Disable buttons during processing
+- "Processing..." text feedback
+
+14.4 EMPTY STATES
+------------------
+
+WHEN NO DATA:
+- Show friendly empty state illustration
+- Helpful message: "No accounts yet"
+- Call-to-action button: "Add Your First Account"
+- Example data preview (optional)
+
+EXAMPLES:
+- No transactions: "Start tracking your finances"
+- No goals: "Set your first financial goal"
+- No receipts: "Upload your first receipt"
+
+14.5 KEYBOARD SHORTCUTS (Optional)
+-----------------------------------
+- Ctrl+K / Cmd+K: Quick command palette
+- Ctrl+N / Cmd+N: New item (context-aware)
+- Ctrl+S / Cmd+S: Save (in dialogs)
+- Esc: Close dialogs/modals
+- Arrow keys: Navigate lists
+- Enter: Submit forms
+
+14.6 DATA VALIDATION
+---------------------
+
+EVERYWHERE:
+- Required field indicators (red asterisk)
+- Real-time validation (on blur)
+- Error messages below fields
+- Disable submit until valid
+- Clear error on fix
+
+FIELD-SPECIFIC:
+- Email format (if added)
+- Number ranges (positive, within limits)
+- Date logic (not in far past/future)
+- String length limits
+- File size/type validation
+
+14.7 CONFIRMATION DIALOGS
+--------------------------
+
+FOR DESTRUCTIVE ACTIONS:
+- Delete account
+- Delete transaction
+- Delete goal
+- Delete receipt
+- Delete profile
+- Bulk delete operations
+
+DIALOG STRUCTURE:
+- Clear title: "Delete Account?"
+- Consequences explanation
+- Cannot be undone warning
+- Confirm button (red/destructive color)
+- Cancel button (default/safe)
+- Focus on Cancel by default
+
+14.8 PRIVACY & SECURITY
+------------------------
+
+LOCAL STORAGE ONLY:
+- No server communication
+- No external API calls
+- All data stays on device
+- No tracking or analytics
+
+DATA ISOLATION:
+- Each profile completely separate
+- Cannot view other profiles' data
+- Authentication required to access
+
+EXPORT SECURITY:
+- Exports contain sensitive data
+- Warn user before downloading
+- No encryption (local app)
+- User responsibility to secure files
+
+================================================================================
+15. TECHNICAL IMPLEMENTATION NOTES
+================================================================================
+
+15.1 STATE MANAGEMENT
+----------------------
+
+ZUSTAND STORE:
+- Single global store
+- Persist to localStorage on every change
+- Selectors for derived data
+- Actions for all mutations
+- No external state libraries needed
+
+STORE STRUCTURE:
+const useFinanceStore = create(persist(
+  (set, get) => ({
+    // State
+    authState: {...},
+    profileData: {...},
+    
+    // Actions
+    addAccount: (account) => {...},
+    updateAccount: (id, data) => {...},
+    deleteAccount: (id) => {...},
+    // ... 100+ action methods
+  }),
+  {
+    name: 'finance-app-data',
+    storage: localStorage
+  }
+))
+
+15.2 COMPONENT ARCHITECTURE
+----------------------------
+
+PAGE COMPONENTS:
+- /pages/DashboardPage.tsx
+- /pages/BankingPage.tsx
+- etc.
+- Each page imports sub-components
+- Uses store hooks to get data
+- Passes data to child components
+
+SHARED COMPONENTS:
+- /components/ui/ - Shadcn components
+- /components/ - Feature components
+- Reusable across pages
+- Props for customization
+- TypeScript interfaces
+
+COMPONENT PATTERN:
+export function AccountCard({ account, onEdit, onDelete }) {
+  // Component logic
+  return (
+    <Card>
+      {/* JSX */}
+    </Card>
+  );
+}
+
+15.3 FILE STORAGE (Base64)
+---------------------------
+
+WHY BASE64:
+- No file system in browser
+- Embed files in localStorage
+- Self-contained data export
+- Simple implementation
+
+LIMITATIONS:
+- Increases data size ~33%
+- localStorage 5-10MB limit
+- Recommend limiting file uploads
+- Warn users about size
+
+IMPLEMENTATION:
+const convertToBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+};
+
+15.4 DATE HANDLING
+-------------------
+
+LIBRARY: date-fns
+
+COMMON OPERATIONS:
+- Format dates: format(date, 'MM/dd/yyyy')
+- Parse: parseISO(dateString)
+- Compare: isBefore(), isAfter()
+- Calculations: addDays(), differenceInDays()
+
+STORAGE FORMAT:
+- Always store as ISO 8601 strings
+- Convert for display
+- Timezone considerations (use local)
+
+15.5 CHART IMPLEMENTATION
+--------------------------
+
+LIBRARY: Recharts
+
+CHART TYPES:
+- Line charts: Trends over time
+- Bar charts: Comparisons
+- Pie/Donut charts: Proportions
+- Area charts: Cumulative values
+
+RESPONSIVE:
+- ResponsiveContainer wrapper
+- Adapt to parent width
+- Maintain aspect ratio
+- Hide labels on mobile if crowded
+
+15.6 FORM HANDLING
+-------------------
+
+LIBRARY: React Hook Form + Zod
+
+PATTERN:
+const schema = z.object({
+  name: z.string().min(3).max(100),
+  amount: z.number().positive(),
+  date: z.string()
+});
+
+const form = useForm({
+  resolver: zodResolver(schema),
+  defaultValues: {...}
+});
+
+const onSubmit = form.handleSubmit((data) => {
+  // Handle submission
+});
+
+================================================================================
+16. DESIGN SPECIFICATIONS SUMMARY
+================================================================================
+
+VISUAL CHARACTERISTICS:
+- Modern, clean interface
+- Gradient backgrounds (blue/purple theme)
+- Frosted glass effects (backdrop blur)
+- Subtle shadows and borders
+- Smooth animations (300ms transitions)
+- Rounded corners (0.625rem default)
+- Consistent spacing (16px base unit)
+
+COLOR USAGE:
+- Primary actions: Blue shades
+- Destructive actions: Red (#d4183d)
+- Success: Green tones
+- Warning: Yellow/orange
+- Info: Light blue
+- Muted: Gray tones
+- Text: Very dark gray (light) / off-white (dark)
+
+TYPOGRAPHY:
+- Font family: System default (San Francisco, Segoe UI, etc.)
+- Base size: 16px
+- Headings: 500 weight
+- Body: 400 weight
+- Buttons/Labels: 500 weight
+- Line height: 1.5 everywhere
+
+ICONOGRAPHY:
+- Lucide React icon set
+- 16-24px size typically
+- Match text color
+- Used for:
+  * Navigation
+  * Actions
+  * Status indicators
+  * Categories
+  * File types
+
+CARDS:
+- White background (light) / dark gray (dark)
+- Subtle border
+- Slight elevation (shadow)
+- Padding: 16-24px
+- Hover state: Slight lift/shadow increase
+
+BUTTONS:
+- Primary: Solid background, white text
+- Secondary: Outlined, colored text
+- Ghost: No border, hover background
+- Destructive: Red background
+- Disabled: Grayed out, no hover
+- Sizes: sm, md, lg
+
+INPUTS:
+- Border all around
+- Focus: Ring effect (3px, 50% opacity)
+- Error: Red border and ring
+- Disabled: Gray background
+- Placeholder: Muted text
+
+TABLES:
+- Alternating row colors (subtle)
+- Hover row highlight
+- Sticky header
+- Sortable columns (arrow indicators)
+- Responsive: Stack on mobile
+
+================================================================================
+17. CROSS-PLATFORM CONSIDERATIONS
+================================================================================
+
+FOR DESKTOP APP (Electron/Tauri):
+- Use native file system for larger files
+- OS-specific menus
+- Window controls (minimize, maximize, close)
+- System tray icon (optional)
+- Auto-updater
+- Native notifications
+
+FOR MOBILE APP (React Native/Flutter):
+- Bottom tab navigation instead of sidebar
+- Swipe gestures
+- Pull-to-refresh
+- Native date/time pickers
+- Camera integration for receipts
+- Biometric authentication option
+- Share/export to other apps
+
+FOR WEB APP:
+- Current implementation works
+- Consider PWA features:
+  * Offline support
+  * Install prompt
+  * App-like experience
+  * Push notifications (optional)
+
+DATA SYNC (Future):
+If adding cloud sync:
+  - End-to-end encryption
+  - Conflict resolution
+  - Offline-first architecture
+  - Optional feature (privacy-conscious users may prefer local-only)
+
+================================================================================
+18. FUTURE ENHANCEMENTS
+================================================================================
+
+PHASE 2 FEATURES:
+1. Budget creation and tracking
+2. Recurring transaction automation
+3. Bill reminders/notifications
+4. Data insights and recommendations
+5. Multi-currency support
+6. Investment performance tracking
+7. Tax preparation assistance
+8. Shared accounts (multiple users per profile)
+9. Backup/restore to cloud (encrypted)
+10. Import from bank CSVs
+
+PHASE 3 FEATURES:
+1. Mobile apps (iOS/Android)
+2. Bank API integration (optional, opt-in)
+3. Real-time stock price updates (API)
+4. Collaborative budgets
+5. Financial advisor mode
+6. Advanced reporting
+7. Predictive analytics
+8. Voice input for transactions
+9. Receipt OCR (auto-extract data)
+10. Integrations (Mint, YNAB import)
+
+================================================================================
+CONCLUSION
+================================================================================
+
+This specification provides a complete blueprint for recreating the Zero-Budget 
+Finance Management application in any cross-platform technology. Key aspects:
+
+- Complete feature set across 9 major sections
+- Detailed UI/UX specifications with exact layouts
+- Comprehensive data models for all entities
+- Security and authentication fully defined
+- Visual design system with colors, typography, spacing
+- User interactions for every feature
+- Technical implementation guidance
+- Cross-platform considerations
+
+The application prioritizes PRIVACY (no external APIs), USABILITY (intuitive 
+interface), FLEXIBILITY (track any financial data), and COMPLETENESS (covers 
+all personal finance needs from banking to goals to inventory).
+
+================================================================================
+END OF SPECIFICATION
+================================================================================
