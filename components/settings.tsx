@@ -75,7 +75,7 @@ export function Settings({
 }: SettingsProps) {
   const { authState, updatePassword, logoutUser, deleteProfile, updateSessionConfig } = useFinanceStore();
   const { theme, setTheme } = useTheme();
-  const { accounts, addStocksFromImport } = useFinanceStore();
+  const { accounts, addStocksFromImport, addCryptoAsset } = useFinanceStore();
   
   // Local state for user editing
   const [editingUser, setEditingUser] = useState(false);
@@ -696,21 +696,33 @@ export function Settings({
         </TabsContent>
 
         <TabsContent value="export" className="space-y-6">
-           {/* CSV Stock Import */}
-          <CSVImportComponent 
+           <CSVImportComponent 
             accounts={accounts}  
-            onImport={async (accountId: string, stocks: any[]) => {
-              try {
-                const result = addStocksFromImport(accountId, stocks);  {/* ✅ Use the function from hook */}
-                toast.success(`Successfully imported ${result.importedCount} stocks!`);
-                return result;
-              } catch (error) {
-                console.error('Import failed:', error);
-                toast.error('Failed to import stocks');
-                throw error;
-              }
-            }}
-          />
+            addCryptoAsset={addCryptoAsset}
+          onImport={async (accountId: string, stocks: any[]) => {
+      try {
+      // Map ParsedStock to ImportedStock format
+      const mappedStocks = stocks.map(stock => ({
+        symbol: stock.symbol,
+        name: stock.name || '',
+        quantity: stock.shares,  // ✅ Map shares to quantity
+        avgPrice: stock.avgPrice || 0,
+        costBasis: stock.costBasis || 0,
+        unrealizedGainPercent: stock.unrealizedGainPercent || 0,
+        unrealizedGainDollar: stock.unrealizedGain || 0,  // ✅ Map unrealizedGain to unrealizedGainDollar
+        value: stock.currentValue || 0  // ✅ Map currentValue to value
+      }));
+      
+      const result = addStocksFromImport(accountId, mappedStocks);
+      toast.success(`Successfully imported ${result.importedCount} stocks!`);
+      return result;
+    } catch (error) {
+      console.error('Import failed:', error);
+      toast.error('Failed to import stocks');
+      throw error;
+    }
+  }}
+/>
           {/* Enhanced Encrypted Export/Import */}
           <EncryptedExportImport />
           

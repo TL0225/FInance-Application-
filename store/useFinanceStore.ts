@@ -405,11 +405,48 @@ export const useFinanceStore = () => {
     };
 
     const addCryptoAsset = (cryptoAsset: Omit<CryptoAsset, "id">) => {
-        const profileId = store.getState().authState.currentProfileId;
-        if (!profileId) return;
+    const profileId = store.getState().authState.currentProfileId;
+    if (!profileId) return;
+    
+    const profile = store.getState().profileData[profileId];
+    if (!profile) return;
+    
+    // ✅ Check if crypto with same symbol already exists
+    const existingCrypto = profile.cryptoAssets.find(
+        crypto => crypto.symbol.toUpperCase() === cryptoAsset.symbol.toUpperCase()
+    );
+    
+    if (existingCrypto) {
+        // ✅ Combine with existing: calculate weighted average purchase price
+        const totalAmount = existingCrypto.amount + cryptoAsset.amount;
+        const totalCost = (existingCrypto.amount * existingCrypto.purchasePrice) + 
+                         (cryptoAsset.amount * cryptoAsset.purchasePrice);
+        const weightedAvgPrice = totalCost / totalAmount;
+        
+        // ✅ Update existing crypto
+        store.setState(prev => updateProfileData(prev, profileId, {
+            cryptoAssets: profile.cryptoAssets.map(crypto => 
+                crypto.id === existingCrypto.id 
+                    ? { 
+                        ...crypto, 
+                        amount: totalAmount,
+                        purchasePrice: weightedAvgPrice,
+                        // Keep the earliest purchase date
+                        purchaseDate: new Date(crypto.purchaseDate) < new Date(cryptoAsset.purchaseDate) 
+                            ? crypto.purchaseDate 
+                            : cryptoAsset.purchaseDate
+                      }
+                    : crypto
+            )
+        }));
+    } else {
+        // ✅ Add new crypto asset
         const newCryptoAsset: CryptoAsset = { ...cryptoAsset, id: Date.now().toString() };
-        store.setState(prev => updateProfileData(prev, profileId, { cryptoAssets: [...(prev.profileData[profileId]?.cryptoAssets || []), newCryptoAsset] }));
-    };
+        store.setState(prev => updateProfileData(prev, profileId, { 
+            cryptoAssets: [...profile.cryptoAssets, newCryptoAsset] 
+        }));
+    }
+};
 
     const updateCryptoAsset = (cryptoAssetId: string, updatedCryptoAsset: Partial<CryptoAsset>) => {
         const profileId = store.getState().authState.currentProfileId;

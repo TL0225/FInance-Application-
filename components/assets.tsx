@@ -7,11 +7,11 @@ import { Label } from "./ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { 
   TrendingUp, 
   TrendingDown, 
-  Building, 
   Coins, 
   PieChart as PieChartIcon,
   Plus,
@@ -21,8 +21,7 @@ import {
   Bitcoin,
   BarChart3,
   DollarSign,
-  GripVertical,
-  X
+  GripVertical
 } from "lucide-react";
 import { 
   LineChart, 
@@ -34,12 +33,10 @@ import {
   PieChart,
   Pie,
   Cell,
-  BarChart,
-  Bar,
   Tooltip
 } from "recharts";
 
-import { Account, StockAsset, Transaction, CustomStockPrice, RealEstateAsset, CryptoAsset, DynamicAsset } from "../App";
+import { Account, StockAsset, Transaction, CustomStockPrice, RealEstateAsset, CryptoAsset, DynamicAsset } from "../types";
 
 interface AssetsProps {
   accounts: Account[];
@@ -73,7 +70,6 @@ const calculateStockPortfolioValue = (stockAssets: StockAsset[], customPrices: C
       const [exchange, symbol] = stock.symbol.split(':');
       customPrice = customPrices.find(cp => cp.exchange === exchange && cp.symbol === symbol)?.currentPrice || 0;
     } else {
-      // Fallback for old format
       customPrice = customPrices.find(cp => cp.symbol === stock.symbol)?.currentPrice || 0;
     }
     return total + (customPrice * stock.shares);
@@ -84,7 +80,7 @@ const calculateStockPortfolioValue = (stockAssets: StockAsset[], customPrices: C
 const calculateCryptoValue = (cryptoAssets: CryptoAsset[], customPrices: CustomStockPrice[]): number => {
   return cryptoAssets.reduce((total, asset) => {
     const customPrice = customPrices.find(cp => cp.symbol === asset.symbol)?.currentPrice;
-    const currentPrice = customPrice || asset.purchasePrice; // fallback to purchase price
+    const currentPrice = customPrice || asset.purchasePrice;
     return total + (currentPrice * asset.amount);
   }, 0);
 };
@@ -110,7 +106,6 @@ const calculateStockPortfolioChange = (stockAssets: StockAsset[], customPrices: 
       const [exchange, symbol] = stock.symbol.split(':');
       customPrice = customPrices.find(cp => cp.exchange === exchange && cp.symbol === symbol)?.currentPrice || 0;
     } else {
-      // Fallback for old format
       customPrice = customPrices.find(cp => cp.symbol === stock.symbol)?.currentPrice || 0;
     }
     currentValue += customPrice * stock.shares;
@@ -176,20 +171,19 @@ const calculateAccountBalanceHistory = (accounts: Account[], transactions: Trans
   accounts.forEach(account => {
     let accountBalance = account.balance;
     
-    // Subtract recent transactions to get historical balance
     const recentTransactions = transactions.filter(t => 
       t.accountId === account.id && new Date(t.date) > cutoffDate
     );
     
     recentTransactions.forEach(transaction => {
-      if (account.type === 'credit_card') {
+      if (account.type === 'credit') {
         accountBalance += transaction.amount;
       } else {
         accountBalance -= transaction.amount;
       }
     });
     
-    if (account.type === 'credit_card') {
+    if (account.type === 'credit') {
       initialBalance -= accountBalance;
     } else {
       initialBalance += accountBalance;
@@ -260,10 +254,8 @@ const generateRealPortfolioData = (
       label = date.toLocaleDateString('en-US', { month: 'short' });
     }
     
-    // Calculate historical account balance
     const historicalBalance = calculateAccountBalanceHistory(accounts, transactions, i * interval).initialBalance;
     
-    // For asset values, interpolate based on current values
     let historicalStockValue = 0;
     let historicalRealEstateValue = 0;
     let historicalCryptoValue = 0;
@@ -324,7 +316,9 @@ export function Assets({
   updateDynamicAsset,
   deleteDynamicAsset
 }: AssetsProps) {
-  const [selectedTab, setSelectedTab] = useState("overview");
+  const [selectedTab, setSelectedTab] = useState(() => {
+    return localStorage.getItem('assetsSelectedTab') || 'overview';
+  });
   const [selectedPeriod, setSelectedPeriod] = useState("1Y");
   const [editingStock, setEditingStock] = useState<StockAsset | null>(null);
   const [editingRealEstate, setEditingRealEstate] = useState<RealEstateAsset | null>(null);
@@ -333,53 +327,78 @@ export function Assets({
   const [showAddAssetDialog, setShowAddAssetDialog] = useState(false);
   const [newAssetType, setNewAssetType] = useState("");
   const [draggedBox, setDraggedBox] = useState<string | null>(null);
+  const [selectedStockAccount, setSelectedStockAccount] = useState<string>('all');
 
   const [newStock, setNewStock] = useState({
     accountId: "",
     symbol: "",
     shares: 0,
     purchasePrice: 0,
-    purchaseDate: new Date().toISOString().split('T')[0]
+    purchaseDate: new Date().toISOString().substring(0,10)
   });
-  const [newRealEstate, setNewRealEstate] = useState({
-    name: "",
-    type: "house" as const,
-    currentValue: 0,
-    purchasePrice: 0,
-    purchaseDate: new Date().toISOString().split('T')[0],
-    address: "",
-    notes: ""
+  const [newRealEstate, setNewRealEstate] = useState<{
+  name: string;
+  type: "house" | "condo" | "apartment" | "land" | "commercial" | "other";
+  currentValue: number;
+  purchasePrice: number;
+  purchaseDate: string;
+  address: string;
+  notes: string;
+}>({
+  name: "",
+  type: "house",  // TypeScript will now enforce it can be any of the types above
+  currentValue: 0,
+  purchasePrice: 0,
+  purchaseDate: new Date().toISOString().split('T')[0] || new Date().toISOString().substring(0, 10),
+  address: "",
+  notes: ""
+});
+
+const [newCrypto, setNewCrypto] = useState<{
+  symbol: string;
+  name: string;
+  amount: number;
+  purchasePrice: number;
+  purchaseDate: string;
+}>({
+  symbol: "",
+  name: "",
+  amount: 0,
+  purchasePrice: 0,
+  purchaseDate: new Date().toISOString().split('T')[0] || new Date().toISOString().substring(0, 10)
   });
-  const [newCrypto, setNewCrypto] = useState({
-    symbol: "",
-    name: "",
-    amount: 0,
-    purchasePrice: 0,
-    purchaseDate: new Date().toISOString().split('T')[0]
-  });
-  const [newDynamic, setNewDynamic] = useState({
-    type: "",
-    name: "",
-    value: 0,
-    purchasePrice: 0,
-    purchaseDate: new Date().toISOString().split('T')[0],
-    description: "",
-    notes: ""
-  });
+
+const [newDynamic, setNewDynamic] = useState<{
+  type: string;
+  name: string;
+  value: number;
+  purchasePrice: number;
+  purchaseDate: string;
+  description: string;
+  notes: string;
+}>({
+  type: "",
+  name: "",
+  value: 0,
+  purchasePrice: 0,
+  purchaseDate: new Date().toISOString().split('T')[0] || new Date().toISOString().substring(0, 10),
+  description: "",
+  notes: ""
+});
 
   // Calculate real portfolio metrics
   const portfolioData = generateRealPortfolioData(accounts, transactions, stockAssets, customStockPrices, realEstateAssets, cryptoAssets, dynamicAssets, selectedPeriod);
   
   // Calculate current values based on actual data
   const currentAccountBalance = accounts.reduce((sum, account) => {
-    return account.type === 'credit_card' ? sum - account.balance : sum + account.balance;
+    return account.type === 'credit' ? sum - account.balance : sum + account.balance;
   }, 0);
   
   const currentStockValue = calculateStockPortfolioValue(stockAssets, customStockPrices);
   const currentRealEstateValue = calculateRealEstateValue(realEstateAssets);
   const currentCryptoValue = calculateCryptoValue(cryptoAssets, customStockPrices);
   
-  // Calculate dynamic asset values - use assetBoxOrder to include all registered types
+  // Calculate dynamic asset values
   const baseTabs = ['total', 'stocks', 'realEstate', 'crypto'];
   const dynamicAssetTypes = assetBoxOrder.filter(boxId => !baseTabs.includes(boxId));
   const dynamicAssetValues = dynamicAssetTypes.reduce((acc, type) => {
@@ -403,7 +422,7 @@ export function Assets({
   // Filter investment accounts for stock assets
   const investmentAccounts = accounts.filter(account => account.type === "investment");
   
-  // Asset allocation with real data - more colorful
+  // Asset allocation with real data
   const realAssetAllocation = [
     { name: "Stocks", value: Math.floor(currentStockValue), color: "#8B5CF6", icon: BarChart3 },
     { name: "Real Estate", value: Math.floor(currentRealEstateValue), color: "#10B981", icon: Home },
@@ -411,7 +430,7 @@ export function Assets({
     { name: "Cash & Banking", value: Math.floor(currentAccountBalance), color: "#3B82F6", icon: DollarSign },
     ...dynamicAssetTypes.map((type, index) => ({
       name: type.charAt(0).toUpperCase() + type.slice(1),
-      value: Math.floor(dynamicAssetValues[type]),
+      value: Math.floor(dynamicAssetValues[type] || 0),
       color: ['#EC4899', '#6366F1', '#84CC16', '#F97316', '#14B8A6'][index % 5],
       icon: Coins
     }))
@@ -427,18 +446,20 @@ export function Assets({
 
   const handleAddStock = () => {
     const currentPrice = getCurrentPrice(newStock.symbol);
+    const purchaseDate = newStock.purchaseDate || new Date().toISOString().split('T')[0]; 
+
     if (newStock.accountId && newStock.symbol.trim() && newStock.shares > 0 && currentPrice > 0 && newStock.purchaseDate) {
       addStockAsset({
         ...newStock,
         symbol: newStock.symbol,
-        purchasePrice: currentPrice // Use current price from settings
+        purchasePrice: currentPrice
       });
       setNewStock({
         accountId: "",
         symbol: "",
         shares: 0,
         purchasePrice: 0,
-        purchaseDate: new Date().toISOString().split('T')[0]
+        purchaseDate: new Date().toISOString().substring(0,10)
       });
       toast("Stock asset added successfully!");
     } else {
@@ -458,7 +479,7 @@ export function Assets({
         type: "house",
         currentValue: 0,
         purchasePrice: 0,
-        purchaseDate: new Date().toISOString().split('T')[0],
+        purchaseDate: new Date().toISOString().substring(0,10),
         address: "",
         notes: ""
       });
@@ -472,14 +493,14 @@ export function Assets({
     if (newCrypto.symbol.trim() && newCrypto.amount > 0 && newCrypto.purchasePrice > 0 && newCrypto.purchaseDate) {
       addCryptoAsset({
         ...newCrypto,
-        symbol: newCrypto.symbol.toUpperCase()
+        symbol: newCrypto.symbol.toUpperCase(),
       });
       setNewCrypto({
         symbol: "",
         name: "",
         amount: 0,
         purchasePrice: 0,
-        purchaseDate: new Date().toISOString().split('T')[0]
+        purchaseDate: new Date().toISOString().substring(0,10)
       });
       toast("Crypto asset added successfully!");
     } else {
@@ -490,12 +511,13 @@ export function Assets({
   const handleAddDynamic = () => {
     if (newDynamic.type.trim() && newDynamic.name.trim() && newDynamic.value > 0 && newDynamic.purchasePrice > 0 && newDynamic.purchaseDate) {
       addDynamicAsset(newDynamic);
+
       setNewDynamic({
         type: "",
         name: "",
         value: 0,
         purchasePrice: 0,
-        purchaseDate: new Date().toISOString().split('T')[0],
+        purchaseDate: new Date().toISOString().substring(0,10),
         description: "",
         notes: ""
       });
@@ -509,13 +531,11 @@ export function Assets({
 
   // Get current price for a stock/crypto symbol from settings
   const getCurrentPrice = (symbol: string): number => {
-    // Handle both old format (just symbol) and new format (exchange:symbol)
     if (symbol.includes(':')) {
       const [exchange, tickerSymbol] = symbol.split(':');
       const customPrice = customStockPrices.find(cp => cp.exchange === exchange && cp.symbol === tickerSymbol)?.currentPrice;
       return customPrice || 0;
     } else {
-      // Fallback for old format - just match by symbol
       const customPrice = customStockPrices.find(cp => cp.symbol === symbol)?.currentPrice;
       return customPrice || 0;
     }
@@ -524,9 +544,9 @@ export function Assets({
   // Helper function to extract just the symbol part for display
   const getDisplaySymbol = (fullSymbol: string): string => {
     if (fullSymbol.includes(':')) {
-      return fullSymbol.split(':')[1]; // Return just the symbol part after the colon
+      return fullSymbol.split(':')[1] || '';
     }
-    return fullSymbol; // Return as-is for old format
+    return fullSymbol;
   };
 
   // Get stock with current price and calculate differences
@@ -567,8 +587,53 @@ export function Assets({
     };
   };
 
+  // Consolidate stocks by symbol - combine duplicate stocks
+  const consolidateStocks = (stocks: ReturnType<typeof getStockWithCurrentPrice>[]) => {
+    const consolidated = new Map<string, ReturnType<typeof getStockWithCurrentPrice> & { originalIds: string[] }>();
+    
+    stocks.forEach(stock => {
+      const key = stock.symbol;
+      
+      if (consolidated.has(key)) {
+        const existing = consolidated.get(key)!;
+        const totalShares = existing.shares + stock.shares;
+        const totalPurchaseValue = existing.purchaseValue + stock.purchaseValue;
+        const avgPurchasePrice = totalPurchaseValue / totalShares;
+        const currentValue = existing.currentPrice * totalShares;
+        const totalGainLoss = currentValue - totalPurchaseValue;
+        const gainLossPercent = totalPurchaseValue > 0 ? (totalGainLoss / totalPurchaseValue) * 100 : 0;
+        
+        consolidated.set(key, {
+          ...existing,
+          shares: totalShares,
+          purchasePrice: avgPurchasePrice,
+          purchaseValue: totalPurchaseValue,
+          currentValue,
+          totalGainLoss,
+          gainLossPercent,
+          originalIds: [...existing.originalIds, stock.id]
+        });
+      } else {
+        consolidated.set(key, {
+          ...stock,
+          originalIds: [stock.id]
+        });
+      }
+    });
+    
+    return Array.from(consolidated.values());
+  };
+
   const userStocksWithPrices = stockAssets.map(getStockWithCurrentPrice);
   const userCryptoWithPrices = cryptoAssets.map(getCryptoWithCurrentPrice);
+
+  // Filter stocks by selected account
+  const filteredStocks = selectedStockAccount === 'all' 
+    ? userStocksWithPrices 
+    : userStocksWithPrices.filter(stock => stock.accountId === selectedStockAccount);
+
+  // Consolidate filtered stocks
+  const consolidatedStocks = consolidateStocks(filteredStocks);
 
   // Drag and drop for asset boxes
   const handleBoxDragStart = (e: React.DragEvent, boxId: string) => {
@@ -588,7 +653,6 @@ export function Assets({
       const draggedIndex = newOrder.indexOf(draggedBox);
       const targetIndex = newOrder.indexOf(targetBoxId);
       
-      // Remove dragged item and insert at target position
       newOrder.splice(draggedIndex, 1);
       newOrder.splice(targetIndex, 0, draggedBox);
       
@@ -605,7 +669,7 @@ export function Assets({
         title: 'Total Portfolio',
         value: totalPortfolioValue,
         change: totalPortfolioChange,
-        color: 'blue',
+        color: 'blue' as const,
         icon: PieChartIcon,
         description: `Across ${accounts.length} accounts`
       },
@@ -614,7 +678,7 @@ export function Assets({
         title: 'Stock Portfolio',
         value: currentStockValue,
         change: stockPortfolioChange,
-        color: 'purple',
+        color: 'purple' as const,
         icon: BarChart3,
         description: 'total return'
       },
@@ -623,7 +687,7 @@ export function Assets({
         title: 'Real Estate',
         value: currentRealEstateValue,
         change: realEstatePortfolioChange,
-        color: 'green',
+        color: 'green' as const,
         icon: Home,
         description: 'total return'
       },
@@ -632,19 +696,18 @@ export function Assets({
         title: 'Cryptocurrency',
         value: currentCryptoValue,
         change: cryptoPortfolioChange,
-        color: 'orange',
+        color: 'orange' as const,
         icon: Bitcoin,
         description: 'total return'
       }
     ];
 
-    // Add dynamic asset boxes
     const dynamicBoxes = dynamicAssetTypes.map((type, index) => ({
       id: type,
       title: type.charAt(0).toUpperCase() + type.slice(1),
-      value: dynamicAssetValues[type],
+      value: dynamicAssetValues[type] || 0,
       change: calculateDynamicAssetChange(dynamicAssets, type),
-      color: ['pink', 'indigo', 'lime', 'orange', 'teal'][index % 5],
+      color: ['pink', 'indigo', 'lime', 'orange', 'teal'][index % 5] || 'blue' as 'pink' | 'indigo' | 'lime' | 'orange' | 'teal' | 'blue',
       icon: Coins,
       description: 'total return'
     }));
@@ -657,7 +720,7 @@ export function Assets({
   // Order the boxes according to user preference
   const orderedBoxes = assetBoxOrder
     .map(boxId => assetSummaryBoxes.find(box => box.id === boxId))
-    .filter(Boolean)
+    .filter((box): box is NonNullable<typeof box> => box !== null && box !== undefined)
     .concat(assetSummaryBoxes.filter(box => !assetBoxOrder.includes(box.id)));
 
   const getColorClasses = (color: string) => {
@@ -672,13 +735,6 @@ export function Assets({
       teal: { border: 'border-l-teal-500', bg: 'from-teal-50 to-teal-100 dark:from-teal-950 dark:to-teal-900', text: 'text-teal-700 dark:text-teal-300', gradient: 'from-teal-500 to-teal-600' }
     };
     return colors[color] || colors.blue;
-  };
-
-  // Get all available tabs including dynamic ones
-  const getAllTabs = () => {
-    const baseTabs = ['overview', 'stocks', 'real-estate', 'crypto'];
-    const dynamicTabs = dynamicAssetTypes;
-    return [...baseTabs, ...dynamicTabs];
   };
 
   return (
@@ -824,8 +880,7 @@ export function Assets({
       {/* Portfolio Summary - Draggable cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {orderedBoxes.map((box) => {
-          if (!box) return null;
-          const colors = getColorClasses(box.color);
+          const colors = getColorClasses(box.color || 'blue');
           const Icon = box.icon;
           
           return (
@@ -868,7 +923,14 @@ export function Assets({
         })}
       </div>
 
-      <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-6">
+      <Tabs 
+        value={selectedTab} 
+        onValueChange={(value) => {
+          setSelectedTab(value);
+          localStorage.setItem('assetsSelectedTab', value);
+        }} 
+        className="space-y-6"
+      >
         <TabsList className="bg-white dark:bg-slate-800 p-1 rounded-lg shadow-sm flex-wrap h-auto w-full justify-start">
           <TabsTrigger value="overview" className="data-[state=active]:bg-blue-500 data-[state=active]:text-white flex-shrink-0">Overview</TabsTrigger>
           <TabsTrigger value="stocks" className="data-[state=active]:bg-purple-500 data-[state=active]:text-white flex-shrink-0">Stocks</TabsTrigger>
@@ -876,8 +938,8 @@ export function Assets({
           <TabsTrigger value="crypto" className="data-[state=active]:bg-orange-500 data-[state=active]:text-white flex-shrink-0">Crypto</TabsTrigger>
           {dynamicAssetTypes.map((type, index) => {
             const colorIndex = index % 5;
-            const getActiveClasses = (colorIndex: number) => {
-              switch (colorIndex) {
+            const getActiveClasses = (idx: number) => {
+              switch (idx) {
                 case 0: return "data-[state=active]:bg-pink-500 data-[state=active]:text-white";
                 case 1: return "data-[state=active]:bg-indigo-500 data-[state=active]:text-white";
                 case 2: return "data-[state=active]:bg-lime-500 data-[state=active]:text-white";
@@ -900,7 +962,7 @@ export function Assets({
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
-          {/* Portfolio Performance Chart and Asset Allocation - Side by side */}
+          {/* Portfolio Performance Chart and Asset Allocation */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -971,7 +1033,7 @@ export function Assets({
                           cx="50%"
                           cy="50%"
                           labelLine={false}
-                          label={({ name, value, percent }) => `${name}: ${(percent * 100).toFixed(1)}%`}
+                          label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(1)}%`}
                           outerRadius={80}
                           fill="#8884d8"
                           dataKey="value"
@@ -1134,21 +1196,72 @@ export function Assets({
             {/* Stock Portfolio Display */}
             <Card className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm">
               <CardHeader>
-                <CardTitle className="text-purple-700 dark:text-purple-300">Your Stock Portfolio</CardTitle>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-purple-700 dark:text-purple-300">Your Stock Portfolio</CardTitle>
+                  {userStocksWithPrices.length > 0 && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => {
+                        if (window.confirm(`Are you sure you want to delete all ${userStocksWithPrices.length} stocks? This action cannot be undone.`)) {
+                          userStocksWithPrices.forEach(stock => {
+                            deleteStockAsset(stock.id);
+                          });
+                          toast.success('All stocks deleted successfully!');
+                        }
+                      }}
+                      className="h-8"
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Delete All
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent>
+                {/* Account Filter Dropdown */}
+                {userStocksWithPrices.length > 0 && (
+                  <div className="mb-4">
+                    <Label htmlFor="account-filter">Filter by Investment Account</Label>
+                    <Select value={selectedStockAccount} onValueChange={setSelectedStockAccount}>
+                      <SelectTrigger id="account-filter">
+                        <SelectValue placeholder="All Accounts" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Accounts ({userStocksWithPrices.length} stocks)</SelectItem>
+                        {investmentAccounts.map(account => {
+                          const accountStocks = userStocksWithPrices.filter((s: { accountId: string; }) => s.accountId === account.id);
+                          return (
+                            <SelectItem key={account.id} value={account.id}>
+                              {account.name} - {account.bank} ({accountStocks.length} stocks)
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
                 <div className="space-y-3">
-                  {userStocksWithPrices.length === 0 ? (
+                  {consolidatedStocks.length === 0 ? (
                     <div className="text-center py-8 text-muted-foreground">
                       <BarChart3 className="w-12 h-12 mx-auto mb-4 text-purple-300" />
                       <p>No stocks added yet.</p>
                       <p className="text-sm">Add your first stock using the form on the left.</p>
                     </div>
                   ) : (
-                    userStocksWithPrices.map((stock) => {
-                      const account = accounts.find(acc => acc.id === stock.accountId);
+                    consolidatedStocks.map((stock) => {
+                      const stockAccounts = stock.originalIds
+                        .map((id: string) => {
+                          const originalStock = userStocksWithPrices.find((s: { id: string; }) => s.id === id);
+                          return originalStock ? accounts.find((acc: { id: string; }) => acc.id === originalStock.accountId) : null;
+                        })
+                        .filter((acc): acc is Account => acc !== null && acc !== undefined);
+
+                      const accountNames = [...new Set(stockAccounts.map(acc => acc.name))].join(', ');  // ✅ Then map - now acc is guaranteed to be Account
+                      const isConsolidated = stock.originalIds.length > 1;
                       return (
-                        <div key={stock.id} className="flex items-center justify-between py-3 px-4 rounded-lg bg-gradient-to-r from-purple-50 to-blue-50 dark:from-purple-900/20 dark:to-blue-900/20 border border-purple-200 dark:border-purple-800 hover:shadow-md transition-shadow">
+                        <div key={stock.symbol} className="flex items-center justify-between py-3 px-4 rounded-lg bg-gradient-to-r from-purple-50 to-blue-50 dark:from-purple-900/20 dark:to-blue-900/20 border border-purple-200 dark:border-purple-800 hover:shadow-md transition-shadow">
                           <div className="flex items-center gap-3">
                             <div className="w-12 h-12 bg-gradient-to-br from-purple-400 to-blue-500 rounded-full flex items-center justify-center">
                               <span className="text-sm font-bold text-white">{getDisplaySymbol(stock.symbol)}</span>
@@ -1156,20 +1269,27 @@ export function Assets({
                             <div>
                               <div className="flex items-center gap-2">
                                 <p className="font-semibold text-purple-700 dark:text-purple-300">{getDisplaySymbol(stock.symbol)}</p>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setEditingStock(stock)}
-                                  className="p-1 h-6 w-6"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                </Button>
+                                {isConsolidated && (
+                                  <Badge variant="outline" className="text-xs">
+                                    {stock.originalIds.length} positions
+                                  </Badge>
+                                )}
+                                {!isConsolidated && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setEditingStock(userStocksWithPrices.find((s: { id: string; }) => s.id === stock.originalIds[0])!)}
+                                    className="p-1 h-6 w-6"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </Button>
+                                )}
                               </div>
                               <p className="text-sm text-muted-foreground">
-                                {stock.shares} shares • {account?.name || 'Unknown Account'}
+                                {stock.shares.toFixed(4)} shares • {accountNames || 'Unknown Account'}
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                Purchased: {new Date(stock.purchaseDate).toLocaleDateString()} @ ${stock.purchasePrice.toFixed(2)}
+                                Avg. Purchase Price: ${stock.purchasePrice.toFixed(2)}
                               </p>
                             </div>
                           </div>
@@ -1220,7 +1340,7 @@ export function Assets({
 
                 <div>
                   <Label htmlFor="re-type">Property Type</Label>
-                  <Select value={newRealEstate.type} onValueChange={(value: any) => setNewRealEstate(prev => ({ ...prev, type: value }))}>
+                  <Select value={newRealEstate.type} onValueChange={(value: "house" | "condo" | "apartment" | "land" | "commercial" | "other") => setNewRealEstate(prev => ({ ...prev, type: value }))}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -1445,7 +1565,24 @@ export function Assets({
             {/* Crypto Portfolio Display */}
             <Card className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm">
               <CardHeader>
+                <div className = "flex items-center justify-between">
                 <CardTitle className="text-orange-700 dark:text-orange-300">Your Crypto Portfolio</CardTitle>
+                {userCryptoWithPrices.length > 0 && (
+        <Button
+          variant="destructive"
+          size="sm"
+          onClick={() => {
+            if (window.confirm(`Are you sure you want to delete all ${userCryptoWithPrices.length} crypto assets?`)) {
+              userCryptoWithPrices.forEach(crypto => deleteCryptoAsset(crypto.id));
+              toast.success('All crypto assets deleted successfully!');
+            }
+          }}
+        >
+          <Trash2 className="w-4 h-4 mr-2" />
+          Delete All
+        </Button>
+      )}
+    </div>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -1491,20 +1628,27 @@ export function Assets({
                                 <p className="text-xs text-muted-foreground">
                                   Current value: ${asset.currentValue.toLocaleString()}
                                 </p>
-                                <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getChangeBgColor(asset.totalGainLoss)} ${getChangeColor(asset.totalGainLoss)}`}>
-                                  {asset.totalGainLoss > 0 ? '+' : ''}${asset.totalGainLoss.toFixed(2)} ({asset.gainLossPercent > 0 ? '+' : ''}{asset.gainLossPercent.toFixed(2)}%)
-                                </div>
-                              </>
-                            ) : (
-                              <p className="text-xs text-amber-600">
-                                Set price in settings to see performance
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
+
+                                <div className="text-sm">
+                      <span className={`font-medium ${asset.totalGainLoss >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                      {asset.totalGainLoss >= 0 ? '+' : ''}${asset.totalGainLoss.toFixed(2)}
+                      </span>
+                      {' '}
+                      <span className={asset.totalGainLoss >= 0 ? 'text-green-600' : 'text-red-600'}>
+                      ({asset.gainLossPercent >= 0 ? '+' : ''}{asset.gainLossPercent.toFixed(2)}%)
+                      </span>
+                      </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-amber-600">
+                    Set price in settings to see performance
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })
+      )}
                 </div>
               </CardContent>
             </Card>
@@ -1604,31 +1748,31 @@ export function Assets({
                                       <Edit3 className="w-3 h-3" />
                                     </Button>
                                   </div>
-                                <p className="text-sm text-muted-foreground">
-                                  Purchased: {new Date(asset.purchaseDate).toLocaleDateString()}
+                                  <p className="text-sm text-muted-foreground">
+                                    Purchased: {new Date(asset.purchaseDate).toLocaleDateString()}
+                                  </p>
+                                  {asset.description && (
+                                    <p className="text-xs text-muted-foreground">{asset.description}</p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <p className="font-semibold text-lg">${asset.value.toLocaleString()}</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Purchase price: ${asset.purchasePrice.toLocaleString()}
                                 </p>
-                                {asset.description && (
-                                  <p className="text-xs text-muted-foreground">{asset.description}</p>
-                                )}
+                                <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getChangeBgColor(gainLoss)} ${getChangeColor(gainLoss)}`}>
+                                  {gainLoss > 0 ? '+' : ''}${gainLoss.toFixed(0)} ({gainLossPercent > 0 ? '+' : ''}{gainLossPercent.toFixed(1)}%)
+                                </div>
                               </div>
                             </div>
-                            <div className="text-right">
-                              <p className="font-semibold text-lg">${asset.value.toLocaleString()}</p>
-                              <p className="text-xs text-muted-foreground">
-                                Purchase price: ${asset.purchasePrice.toLocaleString()}
-                              </p>
-                              <div className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${getChangeBgColor(gainLoss)} ${getChangeColor(gainLoss)}`}>
-                                {gainLoss > 0 ? '+' : ''}${gainLoss.toFixed(0)} ({gainLossPercent > 0 ? '+' : ''}{gainLossPercent.toFixed(1)}%)
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
+                          );
+                        })
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
           );
         })}
       </Tabs>
@@ -1728,7 +1872,7 @@ export function Assets({
                       const currentPrice = getCurrentPrice(editingStock.symbol);
                       updateStockAsset(editingStock.id, {
                         ...editingStock,
-                        purchasePrice: currentPrice // Use current price from settings
+                        purchasePrice: currentPrice
                       });
                       setEditingStock(null);
                       toast("Stock updated successfully!");
@@ -1776,7 +1920,7 @@ export function Assets({
               </div>
               <div>
                 <Label>Property Type</Label>
-                <Select value={editingRealEstate.type} onValueChange={(value: any) => setEditingRealEstate(prev => prev ? { ...prev, type: value } : null)}>
+                <Select value={editingRealEstate.type} onValueChange={(value: "house" | "condo" | "apartment" | "land" | "commercial" | "other") => setEditingRealEstate(prev => prev ? { ...prev, type: value } : null)}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>

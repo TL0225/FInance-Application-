@@ -6,28 +6,18 @@ import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Badge } from './ui/badge';
-import type { Account } from '../types';
-import { parseCSVByBrokerage, hasCsvSupport } from '../utils/csvParsers';
+import type { Account, CryptoAsset } from '../types';
+import { parseCSVByBrokerage, parseCoinbaseCSVFile, hasCsvSupport, ParsedStock, detectBrokerage } from '../utils/csvParsers'; // ✅ Add parseCoinbaseCSVFile
 import { toast } from 'sonner';
-
-// Types
-interface ParsedStock {
-  symbol: string;
-  name: string;
-  quantity: number;
-  avgPrice: number;
-  costBasis: number;
-  unrealizedGainPercent: number;
-  unrealizedGainDollar: number;
-  value: number;
-}
 
 interface CSVImportComponentProps {
   accounts: Account[];
   onImport?: (accountId: string, stocks: ParsedStock[]) => Promise<any>;
+  addCryptoAsset: (cryptoAsset: Omit<CryptoAsset, "id">) => void; 
 }
 
-export function CSVImportComponent({ accounts, onImport }: CSVImportComponentProps) {
+// ✅ Add addCryptoAsset to destructuring
+export function CSVImportComponent({ accounts, onImport, addCryptoAsset }: CSVImportComponentProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [parsedStocks, setParsedStocks] = useState<ParsedStock[]>([]);
   const [selectedAccount, setSelectedAccount] = useState<string>('');
@@ -47,65 +37,118 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
         return;
       }
       setSelectedFile(file);
+      setParsedStocks([]); // Clear any previously parsed data
       setImportStatus('idle');
       setErrorMessage('');
     }
   };
 
   const parseCSV = async () => {
-  if (!selectedFile || !selectedAccount) {
-    setErrorMessage('Please select both a file and an account');
-    return;
-  }
-
-  const account = accounts.find(acc => acc.id === selectedAccount);
-  if (!account) {
-    setErrorMessage('Selected account not found');
-    return;
-  }
-
-  // Check if the account has a brokerage set
-  if (!account.brokerage) {
-    setErrorMessage('Account does not have a brokerage institution set. Please edit the account and select a brokerage.');
-    setImportStatus('error');
-    return;
-  }
-
-  // Check if the brokerage has CSV support
-  if (!hasCsvSupport(account.brokerage)) {
-    setErrorMessage(`No CSV parser exists for ${account.brokerage}. Supported brokerages: M1 Finance`);
-    setImportStatus('error');
-    return;
-  }
-
-  setImportStatus('parsing');
-  setErrorMessage('');
-
-  try {
-    const text = await selectedFile.text();
-    const result = parseCSVByBrokerage(text, account.brokerage);
-
-    if (!result.success || result.stocks.length === 0) {
-      setErrorMessage(result.error || 'No valid stock data found in CSV');
+    if (!selectedFile) {
+      setErrorMessage('Please select a CSV file');
       setImportStatus('error');
       return;
     }
 
-    setParsedStocks(result.stocks);
-    setImportStatus('parsed');
-    toast.success(`Successfully parsed ${result.stocks.length} stocks from ${account.brokerage} CSV`);
-  } catch (error) {
-    console.error('CSV parsing error:', error);
-    setErrorMessage(error instanceof Error ? error.message : 'Failed to parse CSV file');
-    setImportStatus('error');
-  }
-};
+    if (!selectedAccount) {
+      setErrorMessage('Please select an investment account first');
+      setImportStatus('error');
+      return;
+    }
 
+    const account = accounts.find(acc => acc.id === selectedAccount);
+    if (!account) {
+      setErrorMessage('Selected account not found');
+      setImportStatus('error');
+      return;
+    }
 
+    // Check if the account has a brokerage set
+    if (!account.bank) {
+      setErrorMessage('Account does not have a brokerage institution set. Please edit the account and select a brokerage.');
+      setImportStatus('error');
+      return;
+    }
 
+    // Detect the brokerage name
+    const brokerageName = detectBrokerage(account.bank);
+    
+    // Check if the brokerage has CSV support
+    if (!hasCsvSupport(account.bank)) {
+      setErrorMessage(`No CSV parser exists for "${brokerageName}". Currently supported: M1 Finance, Coinbase. Please select a different account.`); // ✅ Updated message
+      setImportStatus('error');
+      return;
+    }
 
+    setImportStatus('parsing');
+    setErrorMessage('');
 
+    try {
+      const text = await selectedFile.text();
+      
+      // ✅ Check if it's Coinbase
+      if (brokerageName === 'Coinbase') {
+        const result = parseCoinbaseCSVFile(text);
 
+        if (!result.success || result.cryptoAssets.length === 0) {
+          setErrorMessage(result.error || 'No valid crypto data found in CSV');
+          setImportStatus('error');
+          return;
+        }
+
+        // Import crypto assets immediately
+        result.cryptoAssets.forEach(asset => {
+          addCryptoAsset({
+            symbol: asset.symbol,
+            name: asset.name,
+            amount: asset.amount,
+            purchasePrice: asset.purchasePrice,
+            purchaseDate: asset.purchaseDate
+          });
+        });
+
+        setImportStatus('success');
+        if (result.summary) {
+          toast.success(
+            `Successfully imported ${result.summary.transactionCount} Coinbase transactions!\n` +
+            `${result.summary.assets.length} crypto assets added.\n` +
+            `Total invested: $${result.summary.totalInvested.toFixed(2)}`
+          );
+        } else {
+          toast.success(`Successfully imported ${result.cryptoAssets.length} crypto assets!`);
+        }
+
+        // Reset after success
+        setTimeout(() => {
+          setSelectedFile(null);
+          setParsedStocks([]);
+          setSelectedAccount('');
+          setImportStatus('idle');
+          if (fileInputRef.current) {
+            fileInputRef.current.value = '';
+          }
+        }, 3000);
+        return;
+      }
+
+      // ✅ Handle stock brokerages (M1 Finance, etc.)
+      const result = parseCSVByBrokerage(text, account.bank);
+
+      if (!result.success || result.stocks.length === 0) {
+        setErrorMessage(result.error || 'No valid stock data found in CSV');
+        setImportStatus('error');
+        return;
+      }
+
+      setParsedStocks(result.stocks);
+      setImportStatus('ready');
+      toast.success(`Successfully parsed ${result.stocks.length} stocks from ${brokerageName} CSV`);
+    } catch (error) {
+      console.error('CSV parsing error:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to parse CSV file');
+      setImportStatus('error');
+    }
+  };
 
   const handleImport = async () => {
     if (!selectedAccount || parsedStocks.length === 0) {
@@ -122,6 +165,7 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
       }
 
       setImportStatus('success');
+      toast.success('Stocks imported successfully!');
       
       // Reset after success
       setTimeout(() => {
@@ -150,6 +194,17 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
     }
   };
 
+  // When account changes, clear parsed data to force re-parsing
+  const handleAccountChange = (accountId: string) => {
+    setSelectedAccount(accountId);
+    setParsedStocks([]); // Clear parsed data when account changes
+    setErrorMessage(''); // Clear any error messages
+    // Reset status to idle to show the Parse button again
+    if (importStatus === 'ready' || importStatus === 'error') {
+      setImportStatus('idle');
+    }
+  };
+
   return (
     <Card className="w-full bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm">
       <CardHeader>
@@ -168,7 +223,7 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
       <CardContent className="space-y-6">
         {/* File Selection */}
         <div className="space-y-2">
-          <Label htmlFor="csv-file">Select CSV File</Label>
+          <Label htmlFor="csv-file">1. Select CSV File</Label>
           <div className="flex items-center justify-center gap-3">
             <Button
               variant="outline"
@@ -201,11 +256,71 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
           </div>
         </div>
 
-        {/* Parse Button */}
-        {selectedFile && importStatus === 'idle' && (
+        {/* Account Selection - MOVED BEFORE PARSING */}
+        {selectedFile && importStatus !== 'success' && (
+          <div className="space-y-2">
+            <Label htmlFor="account-select">2. Select Investment Account</Label>
+            <p className="text-xs text-muted-foreground">
+              The CSV will be parsed using the format for your selected brokerage.
+            </p>
+            {investmentAccounts.length === 0 ? (
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription>
+                  No investment accounts found. Please create an investment account first.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <>
+                <Select value={selectedAccount} onValueChange={handleAccountChange}>
+                  <SelectTrigger id="account-select">
+                    <SelectValue placeholder="Choose your investment account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {investmentAccounts.map((account) => {
+                      const brokerage = detectBrokerage(account.bank || '');
+                      const hasSupport = hasCsvSupport(account.bank || '');
+                      return (
+                        <SelectItem key={account.id} value={account.id}>
+                          <div className="flex items-center justify-between w-full">
+                            <span>{account.name}</span>
+                            <span className="text-xs ml-2">
+                              {account.bank} 
+                              {hasSupport ? (
+                                <Badge variant="outline" className="ml-2 text-green-600 border-green-600">✓ Supported</Badge>
+                              ) : (
+                                <Badge variant="outline" className="ml-2 text-amber-600 border-amber-600">No Parser</Badge>
+                              )}
+                            </span>
+                          </div>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {selectedAccount && (() => {
+                  const account = accounts.find(acc => acc.id === selectedAccount);
+                  const brokerage = detectBrokerage(account?.bank || '');
+                  const hasSupport = hasCsvSupport(account?.bank || '');
+                  return (
+                    <p className={`text-xs ${hasSupport ? 'text-green-600' : 'text-amber-600'}`}>
+                      {hasSupport 
+                        ? `✓ CSV parser available for ${brokerage}`
+                        : `⚠ No CSV parser available for ${brokerage}. Import will not work.`
+                      }
+                    </p>
+                  );
+                })()}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Parse Button - ONLY SHOW WHEN FILE AND ACCOUNT SELECTED */}
+        {selectedFile && selectedAccount && importStatus === 'idle' && (
           <Button onClick={parseCSV} className="w-full">
             <FileText className="w-4 h-4 mr-2" />
-            Parse CSV File
+            3. Parse CSV File
           </Button>
         )}
 
@@ -214,7 +329,7 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
           <Alert>
             <FileText className="h-4 w-4 animate-pulse" />
             <AlertTitle>Parsing CSV...</AlertTitle>
-            <AlertDescription>Reading and validating stock data</AlertDescription>
+            <AlertDescription>Reading and validating data using {detectBrokerage(accounts.find(acc => acc.id === selectedAccount)?.bank || '')} format</AlertDescription>
           </Alert>
         )}
 
@@ -234,41 +349,14 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
               <CheckCircle className="h-4 w-4 text-green-600" />
               <AlertTitle>CSV Parsed Successfully</AlertTitle>
               <AlertDescription>
-                Found {parsedStocks.length} stock{parsedStocks.length !== 1 ? 's' : ''} in the file
+                Found {parsedStocks.length} stock{parsedStocks.length !== 1 ? 's' : ''} in the file using {detectBrokerage(accounts.find(acc => acc.id === selectedAccount)?.bank || '')} parser
               </AlertDescription>
             </Alert>
-
-            {/* Account Selection */}
-            <div className="space-y-2">
-              <Label htmlFor="account-select">Select Investment Account</Label>
-              {investmentAccounts.length === 0 ? (
-                <Alert variant="destructive">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>No Investment Accounts</AlertTitle>
-                  <AlertDescription>
-                    Please create an investment account first before importing stocks.
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <Select value={selectedAccount} onValueChange={setSelectedAccount}>
-                  <SelectTrigger id="account-select">
-                    <SelectValue placeholder="Choose account for these stocks" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {investmentAccounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>
-                        {account.name} ({account.type})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
 
             {/* Preview Table */}
             <div className="border rounded-lg overflow-hidden">
               <div className="bg-muted px-4 py-3 border-b">
-                <h4 className="font-medium text-sm">Preview Import Data</h4>
+                <h4 className="font-medium text-sm">4. Preview Import Data</h4>
               </div>
               <div className="max-h-64 overflow-y-auto">
                 <table className="w-full text-sm">
@@ -288,13 +376,13 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
                         <td className="p-2">
                           <Badge variant="outline">{stock.symbol}</Badge>
                         </td>
-                        <td className="p-2">{stock.name}</td>
-                        <td className="p-2 text-right font-mono">{stock.quantity.toFixed(4)}</td>
-                        <td className="p-2 text-right font-mono">${stock.avgPrice.toFixed(2)}</td>
-                        <td className="p-2 text-right font-mono">${stock.value.toFixed(2)}</td>
+                        <td className="p-2">{stock.name || '-'}</td>
+                        <td className="p-2 text-right font-mono">{stock.shares.toFixed(4)}</td>
+                        <td className="p-2 text-right font-mono">${(stock.avgPrice || 0).toFixed(2)}</td>
+                        <td className="p-2 text-right font-mono">${(stock.currentValue || 0).toFixed(2)}</td>
                         <td className="p-2 text-right">
-                          <span className={stock.unrealizedGainDollar >= 0 ? 'text-green-600' : 'text-red-600'}>
-                            ${stock.unrealizedGainDollar.toFixed(2)} ({stock.unrealizedGainPercent.toFixed(2)}%)
+                          <span className={(stock.unrealizedGain || 0) >= 0 ? 'text-green-600' : 'text-red-600'}>
+                            ${(stock.unrealizedGain || 0).toFixed(2)} ({(stock.unrealizedGainPercent || 0).toFixed(2)}%)
                           </span>
                         </td>
                       </tr>
@@ -305,21 +393,18 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
             </div>
 
             {/* Import Button */}
-            {investmentAccounts.length > 0 && (
-              <div className="flex gap-2">
-                <Button
-                  onClick={handleImport}
-                  disabled={!selectedAccount}
-                  className="flex-1"
-                >
-                  <Upload className="w-4 h-4 mr-2" />
-                  Import {parsedStocks.length} Stock{parsedStocks.length !== 1 ? 's' : ''}
-                </Button>
-                <Button variant="outline" onClick={handleReset}>
-                  Cancel
-                </Button>
-              </div>
-            )}
+            <div className="flex gap-2">
+              <Button
+                onClick={handleImport}
+                className="flex-1"
+              >
+                <Upload className="w-4 h-4 mr-2" />
+                5. Import {parsedStocks.length} Stock{parsedStocks.length !== 1 ? 's' : ''}
+              </Button>
+              <Button variant="outline" onClick={handleReset}>
+                Cancel
+              </Button>
+            </div>
           </div>
         )}
 
@@ -327,8 +412,8 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
         {importStatus === 'importing' && (
           <Alert>
             <Upload className="h-4 w-4 animate-pulse" />
-            <AlertTitle>Importing Stocks...</AlertTitle>
-            <AlertDescription>Adding stocks to your portfolio</AlertDescription>
+            <AlertTitle>Importing...</AlertTitle>
+            <AlertDescription>Adding to your portfolio</AlertDescription>
           </Alert>
         )}
 
@@ -338,21 +423,20 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
             <CheckCircle className="h-4 w-4 text-green-600" />
             <AlertTitle className="text-green-900 dark:text-green-100">Import Successful!</AlertTitle>
             <AlertDescription className="text-green-700 dark:text-green-300">
-              Successfully imported {parsedStocks.length} stock{parsedStocks.length !== 1 ? 's' : ''} to your portfolio
+              Successfully imported to your portfolio
             </AlertDescription>
           </Alert>
         )}
 
         {/* Help Text */}
         <div className="text-xs text-muted-foreground bg-muted/50 p-3 rounded-lg space-y-2">
-          <p className="font-medium">📋 Supported CSV Format:</p>
+          <p className="font-medium">📋 Supported CSV Formats:</p>
           <ul className="list-disc list-inside space-y-1 ml-2">
-            <li>Required: Symbol/Ticker, Quantity/Shares</li>
-            <li>Optional: Name, Avg Price, Cost Basis, Unrealized Gain (% and $), Value</li>
-            <li>Supports formats from M1 Finance, Robinhood, and other brokerages</li>
+            <li><strong>M1 Finance:</strong> Symbol, Name, Quantity, Avg. Price, Cost Basis, Unrealized Gain ($ and %), Value</li>
+            <li><strong>Coinbase:</strong> ID, Timestamp, Transaction Type, Asset, Quantity, Price Currency, Price at Transaction, Subtotal, Total, Fees, Notes</li> {/* ✅ Added */}
           </ul>
-          <p className="mt-2">
-            <strong>Example:</strong> Symbol, Name, Quantity, Avg. Price, Cost Basis, Unrealized Gain %, Unrealized Gain $, Value
+          <p className="mt-2 text-amber-600">
+            ⚠ <strong>Note:</strong> CSV files must match the exact format from your brokerage.
           </p>
         </div>
       </CardContent>
