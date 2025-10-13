@@ -8,6 +8,7 @@ import { Badge } from "./ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { Switch } from "./ui/switch";
+import { SUPPORTED_BROKERAGES } from "../types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
@@ -34,7 +35,7 @@ import {
   GripVertical
 } from "lucide-react";
 
-import { Account, Transaction, Due, DueFile } from "../types";
+import { Account, Transaction, Due, DueFile, INVESTMENT_SUBTYPES } from "../types";
 
 interface BankingProps {
   accounts: Account[];
@@ -131,6 +132,7 @@ export function Banking({ accounts, transactions, dues, dueFiles, addAccount, ad
   const [newAccount, setNewAccount] = useState({
     name: "",
     type: "checking" as Account["type"],
+    investmentSubtype: undefined,
     balance: 0,
     bank: "",
     routingNumber: "",
@@ -430,15 +432,77 @@ export function Banking({ accounts, transactions, dues, dueFiles, addAccount, ad
                     </SelectContent>
                   </Select>
                 </div>
+                {newAccount.type === 'investment' && (
+  <div>
+    <Label htmlFor="investment-subtype">Investment Account Type <span className="text-red-500">*</span></Label>
+    <Select
+      value={newAccount.investmentSubtype}
+      onValueChange={(value) => setNewAccount(prev => ({ ...prev, investmentSubtype: value }))}
+    >
+      <SelectTrigger id="investment-subtype">
+        <SelectValue placeholder="Select investment type" />
+      </SelectTrigger>
+      <SelectContent className="max-h-[300px]">
+        {INVESTMENT_SUBTYPES.map((type) => (
+          <SelectItem key={type} value={type}>
+            {type}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+    <p className="text-xs text-muted-foreground mt-1">
+      Select the specific type of investment account
+    </p>
+  </div>
+)}
+
                 <div>
-                  <Label htmlFor="bank-name">Bank/Institution <span className="text-red-500">*</span></Label>
-                  <Input 
-                    id="bank-name" 
-                    placeholder="e.g., Chase Bank or Personal Account"
-                    value={newAccount.bank}
-                    onChange={(e) => setNewAccount(prev => ({ ...prev, bank: e.target.value }))}
-                  />
-                </div>
+  <Label htmlFor="bank-name">
+    {newAccount.type === 'investment' ? 'Brokerage Institution' : 'Bank/Institution'} 
+    <span className="text-red-500">*</span>
+  </Label>
+  
+  {newAccount.type === 'investment' ? (
+    // Dropdown for investment accounts
+    <Select
+      value={newAccount.bank}
+      onValueChange={(value) => {
+        if (value === 'Other') {
+          // Allow manual entry for "Other"
+          setNewAccount(prev => ({ ...prev, bank: '', brokerage: 'Other' }));
+        } else {
+          setNewAccount(prev => ({ ...prev, bank: value, brokerage: value }));
+        }
+      }}
+    >
+      <SelectTrigger id="bank-name">
+        <SelectValue placeholder="Select brokerage" />
+      </SelectTrigger>
+      <SelectContent>
+        {SUPPORTED_BROKERAGES.map((brokerage) => (
+          <SelectItem key={brokerage} value={brokerage}>
+            {brokerage}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    // Text input for non-investment accounts
+    <Input 
+      id="bank-name" 
+      placeholder="e.g., Chase Bank or Personal Account"
+      value={newAccount.bank}
+      onChange={(e) => setNewAccount(prev => ({ ...prev, bank: e.target.value }))}
+    />
+  )}
+</div>
+
+
+
+
+
+
+
                 <div>
                   <Label htmlFor="initial-balance">Initial Balance <span className="text-red-500">*</span></Label>
                   <Input 

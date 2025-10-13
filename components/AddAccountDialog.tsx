@@ -5,12 +5,13 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { useFinanceStore } from '../store/useFinanceStore';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { Account, AccountType, InvestmentAccountType } from '../types';
+import { AccountType, INVESTMENT_SUBTYPES } from '../types';
+import { SUPPORTED_BROKERAGES } from '../types';
 
 interface AccountFormData {
   name: string;
   type: AccountType;
-  investmentType?: InvestmentAccountType;
+  investmentSubtype?: string;
   balance: string;
   currency: string;
   description: string;
@@ -26,19 +27,6 @@ export function AddAccountDialog({
 }) {
   const { addAccount } = useFinanceStore();
   
-  const investmentTypesList = [
-    { value: 'roth-ira', label: 'Roth IRA' },
-    { value: 'traditional-ira', label: 'Traditional IRA' },
-    { value: '401k', label: '401(k)' },
-    { value: '403b', label: '403(b)' },
-    { value: '457', label: '457' },
-    { value: 'sep-ira', label: 'SEP IRA' },
-    { value: 'simple-ira', label: 'SIMPLE IRA' },
-    { value: 'brokerage', label: 'Brokerage Account' },
-    { value: 'hsa', label: 'Health Savings Account (HSA)' },
-    { value: '529', label: '529 College Savings' },
-    { value: 'other', label: 'Other Investment Account' }
-  ] as const;
   const [formData, setFormData] = useState<AccountFormData>({
     name: '',
     type: 'checking',
@@ -57,6 +45,15 @@ export function AddAccountDialog({
     };
     addAccount(accountData);
     onClose();
+    // Reset form
+    setFormData({
+      name: '',
+      type: 'checking',
+      balance: '',
+      currency: 'USD',
+      description: '',
+      bank: ''
+    });
   };
 
   return (
@@ -85,7 +82,7 @@ export function AddAccountDialog({
               onValueChange={value => setFormData(prev => ({ 
                 ...prev, 
                 type: value as AccountType, 
-                investmentType: undefined 
+                investmentSubtype: undefined 
               }))}
             >
               <SelectTrigger>
@@ -103,23 +100,26 @@ export function AddAccountDialog({
 
           {formData.type === 'investment' && (
             <div className="space-y-2">
-              <Label htmlFor="investmentType">Investment Account Type</Label>
+              <Label htmlFor="investmentSubtype">Investment Account Type *</Label>
               <Select
-                value={formData.investmentType}
-                onValueChange={value => setFormData(prev => ({ ...prev, investmentType: value as InvestmentAccountType }))}
+                value={formData.investmentSubtype}
+                onValueChange={value => setFormData(prev => ({ ...prev, investmentSubtype: value }))}
                 required={formData.type === 'investment'}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select investment type" />
                 </SelectTrigger>
-                <SelectContent>
-                  {investmentTypesList.map(type => (
-                    <SelectItem key={type.value} value={type.value}>
-                      {type.label}
+                <SelectContent className="max-h-[300px]">
+                  {INVESTMENT_SUBTYPES.map(type => (
+                    <SelectItem key={type} value={type}>
+                      {type}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">
+                Select the specific type of investment account
+              </p>
             </div>
           )}
 
@@ -137,15 +137,40 @@ export function AddAccountDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="bank">Financial Institution</Label>
-            <Input
-              id="bank"
-              value={formData.bank}
-              onChange={e => setFormData(prev => ({ ...prev, bank: e.target.value }))}
-              placeholder="Enter bank or institution name"
-              required
-            />
-          </div>
+  <Label htmlFor="bank">
+    {formData.type === 'investment' ? 'Brokerage Institution' : 'Financial Institution'}
+  </Label>
+  
+  {formData.type === 'investment' ? (
+    <Select
+      value={formData.bank}
+      onValueChange={(value) => setFormData(prev => ({ ...prev, bank: value }))}
+    >
+      <SelectTrigger>
+        <SelectValue placeholder="Select brokerage" />
+      </SelectTrigger>
+      <SelectContent>
+        {SUPPORTED_BROKERAGES.map((brokerage) => (
+          <SelectItem key={brokerage} value={brokerage}>
+            {brokerage}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  ) : (
+    <Input
+      id="bank"
+      value={formData.bank}
+      onChange={e => setFormData(prev => ({ ...prev, bank: e.target.value }))}
+      placeholder="Enter bank or institution name"
+      required
+    />
+  )}
+</div>
+
+
+
+
 
           <div className="space-y-2">
             <Label htmlFor="description">Description (Optional)</Label>
@@ -163,7 +188,7 @@ export function AddAccountDialog({
             </Button>
             <Button 
               type="submit"
-              disabled={formData.type === 'investment' && !formData.investmentType}
+              disabled={formData.type === 'investment' && !formData.investmentSubtype}
             >
               Add Account
             </Button>

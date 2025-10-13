@@ -5,32 +5,70 @@ export type AccountType =
   | "investment" 
   | "other";
 
-export type InvestmentAccountType = 
-  | "roth-ira"
-  | "traditional-ira"
-  | "401k"
-  | "403b"
-  | "457"
-  | "sep-ira"
-  | "simple-ira"
-  | "brokerage"
-  | "hsa"
-  | "529"
-  | "other";
+export const INVESTMENT_SUBTYPES = [
+  'Cryptocurrency',
+  'Traditional IRA',
+  'Roth IRA',
+  '401(k)',
+  'Roth 401(k)',
+  '403(b)',
+  '457(b)',
+  'SEP IRA',
+  'SIMPLE IRA',
+  'Individual Brokerage Account',
+  'Joint Brokerage Account',
+  'Custodial Account (UGMA/UTMA)',
+  'Margin Account',
+  '529 Plan',
+  'Coverdell ESA',
+  'Health Savings Account (HSA)',
+  'Flexible Spending Account (FSA)',
+  'ABLE Account',
+  'Corporate Investment Account',
+  'Trust Account',
+  'Charitable Remainder Trust',
+  'Donor-Advised Fund',
+] as const;
 
+export const SUPPORTED_BROKERAGES = [
+  'M1 Finance',
+  'Fidelity',
+  'Charles Schwab',
+  'Vanguard',
+  'TD Ameritrade',
+  'E*TRADE',
+  'Robinhood',
+  'Webull',
+  'Interactive Brokers',
+  'Merrill Edge',
+  'Other', // For manual entry
+] as const;
+
+export type Brokerage = typeof SUPPORTED_BROKERAGES[number];
+
+// Brokerages with CSV parser support
+export const BROKERAGES_WITH_CSV_SUPPORT = [
+  'M1 Finance',
+  // Add more as you build parsers
+] as const;
+
+export type SupportedBrokerage = typeof BROKERAGES_WITH_CSV_SUPPORT[number];
+
+export type InvestmentSubtype = typeof INVESTMENT_SUBTYPES[number];
 // Types for our financial data
 export interface Account {
   id: string;
   name: string;
   type: AccountType;
-  investmentType?: InvestmentAccountType;
+  investmentSubtype?: string;
+  brokerage?: string;
   balance: number;
   bank: string;
   routingNumber?: string;
   accountNumber?: string;
   websiteUrl?: string;
-  apy?: number; // Annual Percentage Yield for checking/savings accounts
-  createdDate?: string; // When the account was created for APY calculation
+  apy?: number; 
+  createdDate?: string; 
 }
 
 export interface Transaction {

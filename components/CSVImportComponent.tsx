@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Badge } from './ui/badge';
 import type { Account } from '../types';
+import { parseCSVByBrokerage, hasCsvSupport } from '../utils/csvParsers';
+import { toast } from 'sonner';
 
 // Types
 interface ParsedStock {
@@ -51,145 +53,59 @@ export function CSVImportComponent({ accounts, onImport }: CSVImportComponentPro
   };
 
   const parseCSV = async () => {
-    if (!selectedFile) return;
+  if (!selectedFile || !selectedAccount) {
+    setErrorMessage('Please select both a file and an account');
+    return;
+  }
 
-    setImportStatus('parsing');
-    setErrorMessage('');
+  const account = accounts.find(acc => acc.id === selectedAccount);
+  if (!account) {
+    setErrorMessage('Selected account not found');
+    return;
+  }
 
-    try {
-      const text = await selectedFile.text();
-      const lines = text.split('\n').filter(line => line.trim());
-      
-      if (lines.length < 2) {
-        throw new Error('CSV file is empty or invalid');
-      }
+  // Check if the account has a brokerage set
+  if (!account.brokerage) {
+    setErrorMessage('Account does not have a brokerage institution set. Please edit the account and select a brokerage.');
+    setImportStatus('error');
+    return;
+  }
 
-      // Improved CSV parsing that handles quoted values
-      const parseCSVLine = (line: string): string[] => {
-        const result: string[] = [];
-        let current = '';
-        let inQuotes = false;
-        
-        for (let i = 0; i < line.length; i++) {
-          const char = line[i];
-          
-          if (char === '"') {
-            inQuotes = !inQuotes;
-          } else if (char === ',' && !inQuotes) {
-            result.push(current.trim());
-            current = '';
-          } else {
-            current += char;
-          }
-        }
-        result.push(current.trim());
-        return result;
-      };
+  // Check if the brokerage has CSV support
+  if (!hasCsvSupport(account.brokerage)) {
+    setErrorMessage(`No CSV parser exists for ${account.brokerage}. Supported brokerages: M1 Finance`);
+    setImportStatus('error');
+    return;
+  }
 
-      // Parse header - FIX: Handle undefined from array access
-      const firstLine = lines[0];
-      if (!firstLine) {
-        throw new Error('CSV file is empty or invalid');
-      }
-      const headers = parseCSVLine(firstLine).map(h => h.toLowerCase());
-      
-      // Find column indices with specific pattern matching
-      const getColumnIndex = (possibleNames: string[]): number => {
-        for (const name of possibleNames) {
-          const index = headers.findIndex(h => h === name);
-          if (index !== -1) return index;
-        }
-        for (const name of possibleNames) {
-          const index = headers.findIndex(h => h.includes(name));
-          if (index !== -1) return index;
-        }
-        return -1;
-      };
+  setImportStatus('parsing');
+  setErrorMessage('');
 
-      const symbolIdx = getColumnIndex(['symbol', 'ticker']);
-      const nameIdx = getColumnIndex(['name', 'description', 'company']);
-      const quantityIdx = getColumnIndex(['quantity', 'shares', 'qty']);
-      const avgPriceIdx = getColumnIndex(['avg. price', 'average price', 'avg price', 'price']);
-      const costBasisIdx = getColumnIndex(['cost basis', 'total cost', 'cost']);
+  try {
+    const text = await selectedFile.text();
+    const result = parseCSVByBrokerage(text, account.brokerage);
 
-      // Improved detection for M1 Finance format
-      const unrealizedGainDollarIdx = headers.findIndex(h => 
-        h.includes('unrealized gain ($)') || 
-        h.includes('unrealized gain $') ||
-        (h.includes('gain') && h.includes('$') && !h.includes('%'))
-      );
-
-      const unrealizedGainPercentIdx = headers.findIndex(h => 
-        h.includes('unrealized gain (%)') ||
-        h.includes('unrealized gain %') || 
-        (h.includes('gain') && h.includes('%') && !h.includes('$'))
-      );
-
-      const valueIdx = headers.findIndex(h => 
-        h === 'value' || 
-        h === 'market value' || 
-        h === 'current value'
-      );
-
-      if (symbolIdx === -1 || quantityIdx === -1) {
-        throw new Error('CSV must contain at least Symbol and Quantity columns');
-      }
-
-      // Parse data rows
-      const stocks: ParsedStock[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const currentLine = lines[i];
-        if (!currentLine) continue; // FIX: Handle undefined
-        
-        const values = parseCSVLine(currentLine);
-        
-        if (values.length < 2 || !values[symbolIdx]) continue;
-
-        const parseNumber = (idx: number): number => {
-          if (idx === -1 || idx >= values.length) return 0;
-          const valueStr = values[idx]?.replace(/[$,%"]/g, '').trim() || '0';
-          return parseFloat(valueStr) || 0;
-        };
-
-        const symbolValue = values[symbolIdx] || '';
-        const nameValue = nameIdx !== -1 && values[nameIdx] ? values[nameIdx] : symbolValue;
-
-        const stock: ParsedStock = {
-          symbol: symbolValue.toUpperCase(),
-          name: nameValue,
-          quantity: parseNumber(quantityIdx),
-          avgPrice: parseNumber(avgPriceIdx),
-          costBasis: parseNumber(costBasisIdx),
-          unrealizedGainPercent: parseNumber(unrealizedGainPercentIdx),
-          unrealizedGainDollar: parseNumber(unrealizedGainDollarIdx),
-          value: parseNumber(valueIdx),
-        };
-
-        // Calculate missing values if possible
-        if (stock.costBasis === 0 && stock.quantity > 0 && stock.avgPrice > 0) {
-          stock.costBasis = stock.quantity * stock.avgPrice;
-        }
-        if (stock.value === 0 && stock.costBasis > 0 && stock.unrealizedGainDollar !== 0) {
-          stock.value = stock.costBasis + stock.unrealizedGainDollar;
-        }
-        if (stock.avgPrice === 0 && stock.quantity > 0 && stock.costBasis > 0) {
-          stock.avgPrice = stock.costBasis / stock.quantity;
-        }
-
-        stocks.push(stock);
-      }
-
-      if (stocks.length === 0) {
-        throw new Error('No valid stock data found in CSV');
-      }
-
-      setParsedStocks(stocks);
-      setImportStatus('ready');
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to parse CSV file');
+    if (!result.success || result.stocks.length === 0) {
+      setErrorMessage(result.error || 'No valid stock data found in CSV');
       setImportStatus('error');
+      return;
     }
-  };
+
+    setParsedStocks(result.stocks);
+    setImportStatus('parsed');
+    toast.success(`Successfully parsed ${result.stocks.length} stocks from ${account.brokerage} CSV`);
+  } catch (error) {
+    console.error('CSV parsing error:', error);
+    setErrorMessage(error instanceof Error ? error.message : 'Failed to parse CSV file');
+    setImportStatus('error');
+  }
+};
+
+
+
+
+
+
 
   const handleImport = async () => {
     if (!selectedAccount || parsedStocks.length === 0) {
